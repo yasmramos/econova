@@ -1,0 +1,85 @@
+import econova.money as money;
+import econova.journal as journal;
+import econova.ledger as ledger;
+
+let book = ledger.newBook(ledger.defaultCompany("Asientos Test", "", "$"));
+
+let entry = journal.create("2026-01-02", "Aporte de capital", "AP-1", "apertura", [
+journal.debitLine("1010", money.parse("10000.00")),
+journal.creditLine("3000", money.parse("10000.00")),
+]);
+assertEq(entry.date, "2026-01-02");
+assertEq(journal.totalDebit(entry).toPlainString(), "10000.00");
+assertEq(journal.totalCredit(entry).toPlainString(), "10000.00");
+assertEq(journal.balanced(entry), true);
+assertEq(len(journal.baseId(entry)), 12);
+
+let registered = ledger.register(book, entry);
+assertEq(registered.id.startsWith("A-"), true);
+assertEq(len(book.entries), 1);
+
+let repeated = ledger.register(book,
+journal.create("2026-01-02", "Aporte de capital", "AP-1", "apertura", [
+journal.debitLine("1010", money.parse("10000.00")),
+journal.creditLine("3000", money.parse("10000.00")),
+]));
+assertEq(repeated.id != registered.id, true);
+assertEq(repeated.id.endsWith("-2"), true);
+
+let unbalanced = journal.create("2026-01-03", "Mal", "", "manual", [
+journal.debitLine("1000", money.parse("10.00")),
+journal.creditLine("3000", money.parse("9.00")),
+]);
+assertEq(pcall(() => ledger.register(book, unbalanced)).ok, false);
+
+let unknownAccount = journal.create("2026-01-03", "Mal", "", "manual", [
+journal.debitLine("9999", money.parse("10.00")),
+journal.creditLine("3000", money.parse("10.00")),
+]);
+assertEq(pcall(() => ledger.register(book, unknownAccount)).ok, false);
+
+let negative = journal.create("2026-01-03", "Mal", "", "manual", [
+journal.line("1000", money.parse("-1.00"), money.zero(), "", ""),
+journal.creditLine("3000", money.parse("1.00")),
+]);
+assertEq(pcall(() => ledger.register(book, negative)).ok, false);
+
+let bothSides = journal.create("2026-01-03", "Mal", "", "manual", [
+journal.line("1000", money.parse("1.00"), money.parse("1.00"), "", ""),
+journal.creditLine("3000", money.parse("1.00")),
+]);
+assertEq(pcall(() => ledger.register(book, bothSides)).ok, false);
+
+assertEq(pcall(() => journal.create("2026-13-01", "Mal", "", "manual", [])).ok, false);
+assertEq(pcall(() => journal.create("2026-01-01", " ", "", "manual", [])).ok, false);
+let badType = journal.create("2026-01-01", "Mal", "", "inventado", [
+journal.debitLine("1000", money.parse("1.00")),
+journal.creditLine("3000", money.parse("1.00")),
+]);
+assertEq(pcall(() => ledger.register(book, badType)).ok, false);
+
+let party = journal.create("2026-01-04", "Con tercero desconocido", "", "manual", [
+journal.line("1100", money.parse("10.00"), money.zero(), "NOEXISTE", ""),
+journal.creditLine("4100", money.parse("10.00")),
+]);
+assertEq(pcall(() => ledger.register(book, party)).ok, false);
+
+let toVoid = ledger.register(book,
+journal.create("2026-01-05", "Para anular", "", "manual", [
+journal.debitLine("1000", money.parse("100.00")),
+journal.creditLine("3000", money.parse("100.00")),
+]));
+let reversal = ledger.voidEntry(book, toVoid.id);
+assertEq(toVoid.voided, true);
+assertEq(reversal.type, "reversal");
+assertEq(journal.balanced(reversal), true);
+assertEq(money.format(ledger.accountBalance(book, "1000", "")), "0,00");
+
+book.periods["2026"] = "closed";
+let closedEntry = journal.create("2026-02-01", "Tarde", "", "manual", [
+journal.debitLine("1000", money.parse("1.00")),
+journal.creditLine("3000", money.parse("1.00")),
+]);
+assertEq(pcall(() => ledger.register(book, closedEntry)).ok, false);
+
+print("journal_test: ok");

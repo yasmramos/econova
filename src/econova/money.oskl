@@ -1,0 +1,223 @@
+// Exact money: BigDecimal scaled to two decimals; parsing accepts comma or dot.
+
+import { decimal } from std.decimal;
+
+const SCALE = 2;
+const QUANTITY_SCALE = 3;
+
+fn zero(): any {
+  return decimal("0").setScale(SCALE);
+}
+
+// When both separators appear, the last one is the decimal separator.
+fn _clean(text: string): string {
+  var t = text.trim();
+  if (len(t) == 0) {
+    return t;
+  }
+  t = t.replace("$", "").replace(" ", "").replace("\u00a0", "");
+  let comma = t.indexOf(",");
+  let dot = t.indexOf(".");
+  if (comma >= 0 && dot >= 0) {
+    if (comma > dot) {
+      t = t.replace(".", "").replace(",", ".");
+    } else {
+      t = t.replace(",", "");
+    }
+  } else if (comma >= 0) {
+    t = t.replace(",", ".");
+  }
+  return t;
+}
+
+fn _valid(text: string, maxDecimals: int): bool {
+  if (len(text) == 0) {
+    return false;
+  }
+  var i = 0;
+  if (text[0] == "-" || text[0] == "+") {
+    i = 1;
+  }
+  var digits = 0;
+  while (i < len(text) && text[i] >= "0" && text[i] <= "9") {
+    digits = digits + 1;
+    i = i + 1;
+  }
+  if (digits == 0) {
+    return false;
+  }
+  if (i == len(text)) {
+    return true;
+  }
+  if (text[i] != ".") {
+    return false;
+  }
+  i = i + 1;
+  var fraction = 0;
+  while (i < len(text) && text[i] >= "0" && text[i] <= "9") {
+    fraction = fraction + 1;
+    i = i + 1;
+  }
+  return fraction > 0 && fraction <= maxDecimals && i == len(text);
+}
+
+fn _tryScale(text: any, maxDecimals: int, scale: int, name: string): map {
+  if (type(text) != "string") {
+    return {ok: false, value: nil,
+      error: name + ": se esperaba un texto, se recibió " + type(text)};
+  }
+  let clean = _clean(text);
+  if (!_valid(clean, maxDecimals)) {
+    return {ok: false, value: nil,
+      error: name + ": '" + text + "' no es un número válido (máximo "
+      + str(maxDecimals) + " decimales)"};
+  }
+  return {ok: true, value: decimal(clean).setScale(scale), error: nil};
+}
+
+fn tryParse(text: any): map {
+  return _tryScale(text, SCALE, SCALE, "importe");
+}
+
+fn parse(text: string): any {
+  let result = tryParse(text);
+  if (!result.ok) {
+    panic(result.error);
+  }
+  return result.value;
+}
+
+fn tryParseQuantity(text: any): map {
+  return _tryScale(text, QUANTITY_SCALE, QUANTITY_SCALE, "cantidad");
+}
+
+fn parseQuantity(text: string): any {
+  let result = tryParseQuantity(text);
+  if (!result.ok) {
+    panic(result.error);
+  }
+  return result.value;
+}
+
+fn tryParseRate(text: any): map {
+  return _tryScale(text, SCALE, SCALE, "tasa");
+}
+
+fn parseRate(text: string): any {
+  let result = tryParseRate(text);
+  if (!result.ok) {
+    panic(result.error);
+  }
+  return result.value;
+}
+
+fn formatPlain(amount: any): string {
+  return amount.setScale(SCALE, "HALF_UP").toPlainString();
+}
+
+// Spanish report format: 1.234,56.
+fn format(amount: any): string {
+  var text = formatPlain(amount);
+  var negative = false;
+  if (text.startsWith("-")) {
+    negative = true;
+    text = text[1: len(text)];
+  }
+  let dot = text.indexOf(".");
+  let integer = text[0: dot];
+  let fraction = text[dot + 1: len(text)];
+  var grouped = "";
+  var counter = 0;
+  var i = len(integer) - 1;
+  while (i >= 0) {
+    if (counter > 0 && counter % 3 == 0) {
+      grouped = "." + grouped;
+    }
+    grouped = integer[i] + grouped;
+    counter = counter + 1;
+    i = i - 1;
+  }
+  if (len(grouped) == 0) {
+    grouped = "0";
+  }
+  return (negative ? "-" : "") + grouped + "," + fraction;
+}
+
+fn formatCurrency(amount: any, symbol: string): string {
+  return symbol + " " + format(amount);
+}
+
+fn formatQuantity(count: any): string {
+  return count.stripTrailingZeros().toPlainString();
+}
+
+fn add(left: any, right: any): any {
+  return left.add(right).setScale(SCALE, "HALF_UP");
+}
+
+fn subtract(left: any, right: any): any {
+  return left.subtract(right).setScale(SCALE, "HALF_UP");
+}
+
+fn multiply(left: any, right: any): any {
+  return left.multiply(right).setScale(SCALE, "HALF_UP");
+}
+
+fn sum(amounts: array): any {
+  var total = zero();
+  for amount in amounts {
+    total = total.add(amount);
+  }
+  return total.setScale(SCALE, "HALF_UP");
+}
+
+fn negate(amount: any): any {
+  return amount.negate().setScale(SCALE, "HALF_UP");
+}
+
+fn absolute(amount: any): any {
+  return amount.abs().setScale(SCALE, "HALF_UP");
+}
+
+fn roundTo(amount: any, scale: int): any {
+  return amount.setScale(scale, "HALF_UP");
+}
+
+fn percentage(base: any, rate: any): any {
+  return base.multiply(rate).divide(decimal("100")).setScale(SCALE, "HALF_UP");
+}
+
+fn ratePercentage(part: any, total: any): any {
+  if (isZero(total)) {
+    return zero();
+  }
+  return part.multiply(decimal("100")).divide(total, 2, "HALF_UP");
+}
+
+fn compare(left: any, right: any): int {
+  return left.compareTo(right);
+}
+
+fn equal(left: any, right: any): bool {
+  return left.compareTo(right) == 0;
+}
+
+fn isZero(amount: any): bool {
+  return amount.signum() == 0;
+}
+
+fn isPositive(amount: any): bool {
+  return amount.signum() > 0;
+}
+
+fn isNegative(amount: any): bool {
+  return amount.signum() < 0;
+}
+
+fn fromCents(cents: int): any {
+  return decimal(cents).divide(decimal(100)).setScale(SCALE, "HALF_UP");
+}
+
+fn toCents(amount: any): int {
+  return amount.setScale(SCALE, "HALF_UP").multiply(decimal(100)).intValue();
+}

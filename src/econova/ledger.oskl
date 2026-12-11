@@ -1,0 +1,562 @@
+import econova.money as money;
+import econova.accounts as accounts;
+import econova.parties as parties;
+import econova.journal as journal;
+
+// The ledger: chart of accounts, parties, entries, invoices and period closing.
+
+fn defaultCompany(name: string, taxId: string, currency: string): map {
+  return {
+    name: len(name.trim()) == 0 ? "Mi Empresa" : name.trim(),
+    taxId: taxId.trim(),
+    currency: len(currency.trim()) == 0 ? "$" : currency.trim(),
+  };
+}
+
+fn _normalizedCompany(company: any): map {
+  if (type(company) != "map") {
+    return defaultCompany("Mi Empresa", "", "$");
+  }
+  return defaultCompany(
+  company.name == nil ? "Mi Empresa" : company.name,
+  company.taxId == nil ? "" : company.taxId,
+  company.currency == nil ? "$" : company.currency);
+}
+
+fn create(company: any, initialAccounts: array, initialParties: array): map {
+  let book = {
+    company: _normalizedCompany(company),
+    accounts: [],
+    byCode: {},
+    parties: [],
+    byParty: {},
+    entries: [],
+    invoices: [],
+    periods: {},
+    closings: [],
+  };
+  for account in initialAccounts {
+    addAccount(book, account);
+  }
+  for party in initialParties {
+    addParty(book, party);
+  }
+  return book;
+}
+
+fn newBook(company: any): map {
+  return create(company, accounts.defaultChart(), []);
+}
+
+fn addAccount(book: map, account: map): map {
+  accounts.validate(account);
+  if (book.byCode[account.code] != nil) {
+    panic("libro: la cuenta '" + account.code + "' ya existe");
+  }
+  book.accounts[len(book.accounts)] = account;
+  book.accounts = accounts.sorted(book.accounts);
+  book.byCode[account.code] = account;
+  return book;
+}
+
+fn addParty(book: map, party: map): map {
+  parties.validate(party);
+  if (book.byParty[party.id] != nil) {
+    panic("libro: el tercero '" + party.id + "' ya existe");
+  }
+  let control = book.byCode[party.account];
+  if (control == nil) {
+    panic("libro: la cuenta de control '" + party.account + "' no existe");
+  }
+  if (!control.postable) {
+    panic("libro: la cuenta de control '" + party.account + "' es agrupadora");
+  }
+  book.parties[len(book.parties)] = party;
+  book.parties = parties.sorted(book.parties);
+  book.byParty[party.id] = party;
+  return book;
+}
+
+fn account(book: map, code: string): any {
+  let value = book.byCode[code];
+  if (value == nil) {
+    panic("libro: cuenta desconocida '" + code + "'");
+  }
+  return value;
+}
+
+fn party(book: map, id: string): any {
+  let value = book.byParty[id];
+  if (value == nil) {
+    panic("libro: tercero desconocido '" + id + "'");
+  }
+  return value;
+}
+
+fn findEntry(book: map, id: string): any {
+  for entry in book.entries {
+    if (entry.id == id) {
+      return entry;
+    }
+  }
+  return nil;
+}
+
+fn register(book: map, entry: map): map {
+  journal.validate(entry, book);
+  var base = entry.id;
+  if (base == nil || base == "") {
+    base = journal.baseId(entry);
+  }
+  var id = base;
+  var suffix = 2;
+  while (findEntry(book, id) != nil) {
+    id = base + "-" + str(suffix);
+    suffix = suffix + 1;
+  }
+  entry.id = id;
+  book.entries[len(book.entries)] = entry;
+  return entry;
+}
+
+fn registerSimple(book: map, date: string, description: string, reference: string,
+entryType: string, debitAccount: string, creditAccount: string, amount: any): map {
+  let entry = journal.create(date, description, reference, entryType, [
+  journal.debitLine(debitAccount, amount),
+  journal.creditLine(creditAccount, amount),
+  ]);
+  return register(book, entry);
+}
+
+fn voidEntry(book: map, id: string): map {
+  let original = findEntry(book, id);
+  if (original == nil) {
+    panic("libro: no existe el asiento '" + id + "'");
+  }
+  if (original.voided == true) {
+    panic("libro: el asiento '" + id + "' ya está anulado");
+  }
+  let reversal = journal.create(original.date,
+  "Anulación de asiento " + id + ": " + original.description,
+  id, "reversal", journal.reversedLines(original));
+  let registered = register(book, reversal);
+  original.voided = true;
+  original.voidedBy = registered.id;
+  return registered;
+}
+
+fn _inRange(date: string, from: string, to: string): bool {
+  if (len(from) > 0 && date < from) {
+    return false;
+  }
+  if (len(to) > 0 && date > to) {
+    return false;
+  }
+  return true;
+}
+
+fn _before(date: string, limit: string): bool {
+  return len(limit) > 0 && date < limit;
+}
+
+fn _upToDate(date: string, to: string): bool {
+  return len(to) == 0 || date <= to;
+}
+
+// Debit minus credit. Credit-normal accounts therefore show a negative balance.
+fn accountBalance(book: map, code: string, to: string): any {
+  account(book, code);
+  var total = money.zero();
+  for entry in book.entries {
+    if (!_upToDate(entry.date, to)) {
+      continue;
+    }
+    for item in entry.lines {
+      if (item.account == code) {
+        total = total.add(item.debit).subtract(item.credit);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn accountMovement(book: map, code: string, from: string, to: string): map {
+  account(book, code);
+  var debit = money.zero();
+  var credit = money.zero();
+  for entry in book.entries {
+    if (!_inRange(entry.date, from, to)) {
+      continue;
+    }
+    for item in entry.lines {
+      if (item.account == code) {
+        debit = debit.add(item.debit);
+        credit = credit.add(item.credit);
+      }
+    }
+  }
+  return {debit: debit, credit: credit};
+}
+
+fn openingBalance(book: map, code: string, from: string): any {
+  account(book, code);
+  if (len(from) == 0) {
+    return money.zero();
+  }
+  var total = money.zero();
+  for entry in book.entries {
+    if (!_before(entry.date, from)) {
+      continue;
+    }
+    for item in entry.lines {
+      if (item.account == code) {
+        total = total.add(item.debit).subtract(item.credit);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn trialBalanceRows(book: map, from: string, to: string): map {
+  let rows = [];
+  var totalDebit = money.zero();
+  var totalCredit = money.zero();
+  var totalOpening = money.zero();
+  var totalClosing = money.zero();
+  var totalDebtor = money.zero();
+  var totalCreditor = money.zero();
+  for value in book.accounts {
+    let opening = openingBalance(book, value.code, from);
+    let movement = accountMovement(book, value.code, from, to);
+    let closing = opening.add(movement.debit).subtract(movement.credit).setScale(2, "HALF_UP");
+    if (!money.isZero(opening) || !money.isZero(movement.debit)
+    || !money.isZero(movement.credit) || !money.isZero(closing)) {
+      rows[len(rows)] = {
+        code: value.code,
+        name: value.name,
+        type: value.type,
+        opening: opening,
+        debit: movement.debit,
+        credit: movement.credit,
+        closing: closing,
+      };
+      totalDebit = totalDebit.add(movement.debit);
+      totalCredit = totalCredit.add(movement.credit);
+      totalOpening = totalOpening.add(opening);
+      totalClosing = totalClosing.add(closing);
+      if (money.isPositive(closing)) {
+        totalDebtor = totalDebtor.add(closing);
+      } else if (money.isNegative(closing)) {
+        totalCreditor = totalCreditor.add(money.negate(closing));
+      }
+    }
+  }
+  return {
+    rows: rows,
+    totalDebit: totalDebit,
+    totalCredit: totalCredit,
+    totalOpening: totalOpening,
+    totalClosing: totalClosing,
+    totalDebtor: totalDebtor,
+    totalCreditor: totalCreditor,
+    balanced: money.equal(totalDebit, totalCredit)
+    && money.equal(totalDebtor, totalCreditor),
+  };
+}
+
+fn incomeStatement(book: map, from: string, to: string): map {
+  let income = [];
+  let expenses = [];
+  var totalIncome = money.zero();
+  var totalExpenses = money.zero();
+  for value in book.accounts {
+    let movement = accountMovement(book, value.code, from, to);
+    let net = movement.debit.subtract(movement.credit).setScale(2, "HALF_UP");
+    if (value.type == accounts.AccountType.Income) {
+      let amount = money.negate(net);
+      if (!money.isZero(amount)) {
+        income[len(income)] = {code: value.code, name: value.name, amount: amount};
+        totalIncome = totalIncome.add(amount);
+      }
+    } else if (value.type == accounts.AccountType.Expense) {
+      if (!money.isZero(net)) {
+        expenses[len(expenses)] = {code: value.code, name: value.name, amount: net};
+        totalExpenses = totalExpenses.add(net);
+      }
+    }
+  }
+  return {
+    income: income,
+    expenses: expenses,
+    totalIncome: totalIncome,
+    totalExpenses: totalExpenses,
+    result: totalIncome.subtract(totalExpenses).setScale(2, "HALF_UP"),
+  };
+}
+
+fn balanceSheet(book: map, to: string): map {
+  let assets = [];
+  let liabilities = [];
+  let equity = [];
+  var totalAssets = money.zero();
+  var totalLiabilities = money.zero();
+  var totalEquity = money.zero();
+  for value in book.accounts {
+    let balance = accountBalance(book, value.code, to);
+    if (value.type == accounts.AccountType.Asset) {
+      if (!money.isZero(balance)) {
+        assets[len(assets)] = {code: value.code, name: value.name, amount: balance};
+        totalAssets = totalAssets.add(balance);
+      }
+    } else if (value.type == accounts.AccountType.Liability) {
+      let amount = money.negate(balance);
+      if (!money.isZero(amount)) {
+        liabilities[len(liabilities)] = {code: value.code, name: value.name, amount: amount};
+        totalLiabilities = totalLiabilities.add(amount);
+      }
+    } else if (value.type == accounts.AccountType.Equity) {
+      let amount = money.negate(balance);
+      if (!money.isZero(amount)) {
+        equity[len(equity)] = {code: value.code, name: value.name, amount: amount};
+        totalEquity = totalEquity.add(amount);
+      }
+    }
+  }
+  let result = incomeStatement(book, "", to);
+  let equityWithResult = totalEquity.add(result.result);
+  let liabilitiesAndEquity = totalLiabilities.add(equityWithResult);
+  return {
+    assets: assets,
+    liabilities: liabilities,
+    equity: equity,
+    result: result.result,
+    totalAssets: totalAssets,
+    totalLiabilities: totalLiabilities,
+    totalEquity: totalEquity,
+    totalEquityWithResult: equityWithResult,
+    totalLiabilitiesAndEquity: liabilitiesAndEquity,
+    balanced: money.equal(totalAssets, liabilitiesAndEquity),
+  };
+}
+
+fn _entryOrder(left: any, right: any): bool {
+  if (left.date != right.date) {
+    return left.date < right.date;
+  }
+  return left.id < right.id;
+}
+
+fn sortedEntries(book: map, from: string, to: string): array {
+  let found = [];
+  for entry in book.entries {
+    if (_inRange(entry.date, from, to)) {
+      found[len(found)] = entry;
+    }
+  }
+  found.sort(_entryOrder);
+  return found;
+}
+
+fn accountMovements(book: map, code: string, from: string, to: string): array {
+  account(book, code);
+  let rows = [];
+  for entry in sortedEntries(book, from, to) {
+    for item in entry.lines {
+      if (item.account == code) {
+        rows[len(rows)] = {
+          date: entry.date,
+          entry: entry.id,
+          description: entry.description,
+          reference: entry.reference,
+          debit: item.debit,
+          credit: item.credit,
+          party: item.party,
+          document: item.document,
+          voided: entry.voided == true,
+        };
+      }
+    }
+  }
+  return rows;
+}
+
+fn partyMovements(book: map, id: string, from: string, to: string): array {
+  party(book, id);
+  let rows = [];
+  for entry in sortedEntries(book, from, to) {
+    for item in entry.lines {
+      if (item.party == id) {
+        rows[len(rows)] = {
+          date: entry.date,
+          entry: entry.id,
+          description: entry.description,
+          reference: entry.reference,
+          account: item.account,
+          document: item.document,
+          debit: item.debit,
+          credit: item.credit,
+          voided: entry.voided == true,
+        };
+      }
+    }
+  }
+  return rows;
+}
+
+fn partyBalance(book: map, id: string, to: string): any {
+  party(book, id);
+  var total = money.zero();
+  for entry in book.entries {
+    if (!_upToDate(entry.date, to)) {
+      continue;
+    }
+    for item in entry.lines {
+      if (item.party == id) {
+        total = total.add(item.debit).subtract(item.credit);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn partyBalanceBefore(book: map, id: string, from: string): any {
+  party(book, id);
+  if (len(from) == 0) {
+    return money.zero();
+  }
+  var total = money.zero();
+  for entry in book.entries {
+    if (!_before(entry.date, from)) {
+      continue;
+    }
+    for item in entry.lines {
+      if (item.party == id) {
+        total = total.add(item.debit).subtract(item.credit);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn isPeriodOpen(book: map, year: int): bool {
+  return book.periods[str(year)] != "closed";
+}
+
+// Zeroes income and expense accounts and transfers the result to 3100.
+fn closeYear(book: map, year: int, date: string): map {
+  let key = str(year);
+  if (!isPeriodOpen(book, year)) {
+    panic("cierre: el ejercicio " + key + " ya está cerrado");
+  }
+  let start = key + "-01-01";
+  let end = key + "-12-31";
+  let day = len(date.trim()) == 0 ? end : journal.normalizeDate(date);
+  if (day[0: 4] != key) {
+    panic("cierre: la fecha del cierre debe pertenecer al ejercicio " + key);
+  }
+  for entry in book.entries {
+    if (entry.date > day) {
+      panic("cierre: hay asientos posteriores a la fecha de cierre ("
+      + entry.date + "); cierre al final del ejercicio o anule esos asientos");
+    }
+  }
+  let lines = [];
+  var debit = money.zero();
+  var credit = money.zero();
+  for value in book.accounts {
+    if (value.type != accounts.AccountType.Income && value.type != accounts.AccountType.Expense) {
+      continue;
+    }
+    let movement = accountMovement(book, value.code, start, end);
+    let net = movement.debit.subtract(movement.credit).setScale(2, "HALF_UP");
+    if (money.isZero(net)) {
+      continue;
+    }
+    if (value.type == accounts.AccountType.Income) {
+      if (money.isNegative(net)) {
+        let amount = money.negate(net);
+        lines[len(lines)] = journal.debitLine(value.code, amount);
+        debit = debit.add(amount);
+      } else {
+        lines[len(lines)] = journal.creditLine(value.code, net);
+        credit = credit.add(net);
+      }
+    } else {
+      if (money.isPositive(net)) {
+        lines[len(lines)] = journal.creditLine(value.code, net);
+        credit = credit.add(net);
+      } else {
+        let amount = money.negate(net);
+        lines[len(lines)] = journal.debitLine(value.code, amount);
+        debit = debit.add(amount);
+      }
+    }
+  }
+  let result = incomeStatement(book, start, end);
+  let difference = debit.subtract(credit).setScale(2, "HALF_UP");
+  if (money.isPositive(difference)) {
+    lines[len(lines)] = journal.creditLine("3100", difference);
+    credit = credit.add(difference);
+  } else if (money.isNegative(difference)) {
+    let amount = money.negate(difference);
+    lines[len(lines)] = journal.debitLine("3100", amount);
+    debit = debit.add(amount);
+  }
+  var entryId = "";
+  if (len(lines) > 0) {
+    let closing = journal.create(day, "Cierre del ejercicio " + key, key, "closing", lines);
+    let registered = register(book, closing);
+    entryId = registered.id;
+  }
+  book.periods[key] = "closed";
+  book.closings[len(book.closings)] = {
+    year: year,
+    date: day,
+    entry: entryId,
+    result: result.result,
+  };
+  return {
+    year: year,
+    date: day,
+    entry: entryId,
+    result: result.result,
+  };
+}
+
+fn _balanceIfExists(book: map, code: string, to: string): any {
+  if (book.byCode[code] == nil) {
+    return money.zero();
+  }
+  return accountBalance(book, code, to);
+}
+
+fn summary(book: map, to: string): map {
+  let cash = _balanceIfExists(book, "1000", to);
+  let bank = _balanceIfExists(book, "1010", to);
+  let receivables = _balanceIfExists(book, "1100", to);
+  let payables = money.negate(_balanceIfExists(book, "2000", to));
+  let vatCredit = _balanceIfExists(book, "1200", to);
+  let vatDebit = money.negate(_balanceIfExists(book, "2100", to));
+  let result = incomeStatement(book, "", to);
+  let position = balanceSheet(book, to);
+  return {
+    accounts: len(book.accounts),
+    parties: len(book.parties),
+    entries: len(book.entries),
+    invoices: len(book.invoices),
+    available: cash.add(bank).setScale(2, "HALF_UP"),
+    cash: cash,
+    bank: bank,
+    receivables: receivables,
+    payables: payables,
+    vatCredit: vatCredit,
+    vatDebit: vatDebit,
+    vatPayable: vatDebit.subtract(vatCredit).setScale(2, "HALF_UP"),
+    income: result.totalIncome,
+    expenses: result.totalExpenses,
+    result: result.result,
+    totalAssets: position.totalAssets,
+    totalLiabilities: position.totalLiabilities,
+    balanced: position.balanced,
+  };
+}

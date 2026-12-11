@@ -1,0 +1,78 @@
+import econova.ledger as ledger;
+import econova.reports as reports;
+import econova.demo as demo;
+
+let book = demo.book();
+
+let summary = reports.summary(book, "", false);
+assertEq(summary.contains("Estudio Nova S.A."), true);
+assertEq(summary.contains("235.700,00"), true);
+assertEq(summary.contains("27.300,00"), true);
+assertEq(summary.contains("Cuadra: sí"), true);
+
+let trialBalance = reports.trialBalance(book, "", "", false);
+assertEq(trialBalance.contains("Balance de comprobación"), true);
+assertEq(trialBalance.contains("335.322,00"), true);
+assertEq(trialBalance.contains("Cuadra: sí"), true);
+assertEq(trialBalance.contains("\u001b["), false);
+
+let colored = reports.trialBalance(book, "", "", true);
+assertEq(colored.contains("\u001b["), true);
+
+let incomeStatement = reports.incomeStatement(book, "", "", false);
+assertEq(incomeStatement.contains("40.000,00"), true);
+assertEq(incomeStatement.contains("12.700,00"), true);
+assertEq(incomeStatement.contains("27.300,00"), true);
+assertEq(incomeStatement.contains("Margen neto: 68,25 %"), true);
+assertEq(incomeStatement.contains("Resultado: ganancia"), true);
+
+let position = reports.position(book, "", false);
+assertEq(position.contains("235.700,00"), true);
+assertEq(position.contains("8.400,00"), true);
+assertEq(position.contains("Resultado no distribuido"), true);
+assertEq(position.contains("Activo = Pasivo + Patrimonio: sí"), true);
+
+let vatReport = reports.vatReport(book, "", "", false);
+assertEq(vatReport.contains("Saldo a pagar: 4.998,00"), true);
+assertEq(vatReport.contains("0001-2026"), true);
+assertEq(vatReport.contains("Insumos del Sur SRL"), true);
+
+let journalReport = reports.journalReport(book, "", "", false);
+assertEq(journalReport.contains("Apertura de ejercicio"), true);
+assertEq(journalReport.contains("Factura de venta 0001-2026"), true);
+
+let ledgerReport = reports.ledgerReport(book, "1010", "", "", false);
+assertEq(ledgerReport.contains("Banco"), true);
+assertEq(ledgerReport.contains("122.648,00"), true);
+
+let parties = reports.partyList(book, "", false);
+assertEq(parties.contains("Andes SRL"), true);
+assertEq(parties.contains("12.100,00"), true);
+
+let currentAccount = reports.accountCurrent(book, "CLI001", "", "", false);
+assertEq(currentAccount.contains("Saldo final"), true);
+assertEq(currentAccount.contains("12.100,00"), true);
+assertEq(currentAccount.contains("0003-2026"), true);
+
+let invoice = reports.invoiceDetail(book, "V-0001-2026", false);
+assertEq(invoice.contains("30.250,00"), true);
+assertEq(invoice.contains("pagada"), true);
+assertEq(invoice.contains("Servicios de consultoría"), true);
+
+let listReport = reports.invoiceList(book, "", "", "", false);
+assertEq(listReport.contains("V-0003-2026"), true);
+assertEq(listReport.contains("pendiente"), true);
+
+let openingEntry = ledger.sortedEntries(book, "", "")[0];
+let voucher = reports.voucher(book, openingEntry.id, false);
+assertEq(voucher.contains("Apertura de ejercicio"), true);
+assertEq(voucher.contains("Cuadra: sí"), true);
+
+let chart = reports.chartOfAccounts(book, false);
+assertEq(chart.contains("Plan de cuentas"), true);
+assertEq(chart.contains("IVA débito fiscal"), true);
+
+assertEq(pcall(() => reports.voucher(book, "NO-EXISTE", false)).ok, false);
+assertEq(pcall(() => reports.invoiceDetail(book, "NO-EXISTE", false)).ok, false);
+
+print("reports_test: ok");

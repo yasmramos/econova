@@ -1,0 +1,217 @@
+import std.json;
+import std.csv;
+import std.collections;
+import { readText, writeText, exists } from std.fs;
+import std.fs.dir as dir;
+import std.path;
+import econova.money as money;
+import econova.accounts as accounts;
+import econova.parties as parties;
+import econova.journal as journal;
+import econova.invoices as invoices;
+import econova.ledger as ledger;
+
+// JSON for the full ledger and CSV for the journal. Amounts are stored as decimal text.
+
+const VERSION = 1;
+
+fn _companyJson(company: map): map {
+  return {
+    name: company.name,
+    taxId: company.taxId,
+    currency: company.currency,
+  };
+}
+
+fn _accountJson(account: map): map {
+  return {
+    code: account.code,
+    name: account.name,
+    type: accounts.typeKey(account.type),
+    side: account.side,
+    postable: account.postable,
+  };
+}
+
+fn _closingJson(closing: map): map {
+  return {
+    year: closing.year,
+    date: closing.date,
+    entry: closing.entry,
+    result: money.formatPlain(closing.result),
+  };
+}
+
+fn toJson(book: map): map {
+  let accountsJson = [];
+  for account in book.accounts {
+    accountsJson[len(accountsJson)] = _accountJson(account);
+  }
+  let partiesJson = [];
+  for party in book.parties {
+    partiesJson[len(partiesJson)] = parties.toJson(party);
+  }
+  let entriesJson = [];
+  for entry in book.entries {
+    entriesJson[len(entriesJson)] = journal.toJson(entry);
+  }
+  let invoicesJson = [];
+  for invoice in book.invoices {
+    invoicesJson[len(invoicesJson)] = invoices.toJson(invoice);
+  }
+  let closingsJson = [];
+  for closing in book.closings {
+    closingsJson[len(closingsJson)] = _closingJson(closing);
+  }
+  return {
+    version: VERSION,
+    company: _companyJson(book.company),
+    accounts: accountsJson,
+    parties: partiesJson,
+    entries: entriesJson,
+    invoices: invoicesJson,
+    periods: book.periods,
+    closings: closingsJson,
+  };
+}
+
+fn _bookFromJson(data: any): map {
+  if (type(data) != "map") {
+    panic("persistencia: se esperaba un objeto de libro");
+  }
+  if (data.version == nil || int(data.version) != VERSION) {
+    panic("persistencia: versión de libro no soportada '"
+    + (data.version == nil ? "?" : str(data.version)) + "'");
+  }
+  if (type(data.accounts) != "array" || type(data.entries) != "array") {
+    panic("persistencia: el libro necesita las listas cuentas y asientos");
+  }
+  let book = ledger.create(data.company, [], []);
+  for account in data.accounts {
+    let accountType = accounts.parseType(account.type);
+    let side = account.side == nil ? accounts.normalSide(accountType) : account.side;
+    ledger.addAccount(book,
+    accounts.createWithSide(account.code, account.name, accountType, side,
+    account.postable != false));
+  }
+  if (data.parties != nil) {
+    for party in data.parties {
+      ledger.addParty(book, parties.fromJson(party));
+    }
+  }
+  for item in data.entries {
+    ledger.register(book, journal.fromJson(item));
+  }
+  if (data.invoices != nil) {
+    for item in data.invoices {
+      let invoice = invoices.fromJson(item);
+      invoices.validate(book, invoice);
+      book.invoices[len(book.invoices)] = invoice;
+    }
+  }
+  if (data.periods != nil) {
+    for key in data.periods {
+      book.periods[key] = data.periods[key] == "cerrado" ? "closed" : data.periods[key];
+    }
+  }
+  if (data.closings != nil) {
+    for closing in data.closings {
+      book.closings[len(book.closings)] = {
+        year: closing.year,
+        date: closing.date,
+        entry: closing.entry,
+        result: money.parse(closing.result),
+      };
+    }
+  }
+  return book;
+}
+
+fn _ensureDirectory(filePath: string): void {
+  let parent = path.dirname(filePath);
+  if (parent == "" || parent == "." || parent == "/" || dir.exists(parent)) {
+    return;
+  }
+  _ensureDirectory(parent);
+  dir.makeDir(parent);
+}
+
+fn save(book: map, filePath: string): void {
+  _ensureDirectory(filePath);
+  writeText(filePath, json.stringify(toJson(book), 2) + "\n");
+}
+
+fn load(filePath: string): map {
+  if (!exists(filePath)) {
+    panic("persistencia: no hay libro en '" + filePath + "'; ejecute 'econova iniciar'");
+  }
+  return _bookFromJson(json.parse(readText(filePath)));
+}
+
+fn _amountFromCsv(text: any): any {
+  if (text == nil || text == "") {
+    return money.zero();
+  }
+  return money.parse(str(text));
+}
+
+fn exportCsv(book: map): string {
+  let rows = [["entry", "date", "type", "description", "reference", "account",
+  "party", "document", "debit", "credit"]];
+  for entry in ledger.sortedEntries(book, "", "") {
+    for item in entry.lines {
+      rows[len(rows)] = [
+      entry.id,
+      entry.date,
+      entry.type,
+      entry.description,
+      entry.reference,
+      item.account,
+      item.party,
+      item.document,
+      money.formatPlain(item.debit),
+      money.formatPlain(item.credit),
+      ];
+    }
+  }
+  return csv.stringify(rows);
+}
+
+fn saveCsv(book: map, filePath: string): void {
+  _ensureDirectory(filePath);
+  writeText(filePath, exportCsv(book));
+}
+
+fn importCsv(book: map, text: string): int {
+  let rows = csv.toMaps(csv.parse(text));
+  if (len(rows) == 0) {
+    return 0;
+  }
+  if (rows[0].account == nil || rows[0].entry == nil
+  || rows[0].date == nil || rows[0].description == nil) {
+    panic("persistencia: el CSV necesita las columnas entry, date, description y account");
+  }
+  let grupos = collections.groupBy(rows, (row: any) => row.entry);
+  var count = 0;
+  for key in grupos {
+    let group = grupos[key];
+    let lines = [];
+    for row in group {
+      lines[len(lines)] = journal.line(row.account, _amountFromCsv(row.debit),
+      _amountFromCsv(row.credit), row.party == nil ? "" : row.party,
+      row.document == nil ? "" : row.document);
+    }
+    let entryType = group[0].type == nil || group[0].type == "" ? "manual" : group[0].type;
+    let reference = group[0].reference == nil ? "" : group[0].reference;
+    let entry = journal.create(group[0].date, group[0].description, reference, entryType, lines);
+    ledger.register(book, entry);
+    count = count + 1;
+  }
+  return count;
+}
+
+fn loadCsv(filePath: string, company: any): map {
+  let book = ledger.newBook(company);
+  importCsv(book, readText(filePath));
+  return book;
+}

@@ -1,50 +1,48 @@
-// El libro de demostración tiene cifras fijas y reproducibles.
-
-import econova.dinero as dinero;
-import econova.libro as contabilidad;
-import econova.facturas as facturas;
+import econova.money as money;
+import econova.ledger as ledger;
+import econova.invoices as invoices;
 import econova.demo as demo;
 
-let libro = demo.libro();
-assertEq(len(libro.cuentas), 29);
-assertEq(len(libro.terceros), 3);
-assertEq(len(libro.asientos), 13);
-assertEq(len(libro.facturas), 4);
+let book = demo.book();
+assertEq(len(book.accounts), 29);
+assertEq(len(book.parties), 3);
+assertEq(len(book.entries), 13);
+assertEq(len(book.invoices), 4);
 
-assertEq(dinero.formatear(contabilidad.saldoCuenta(libro, "1000", "")), "56.050,00");
-assertEq(dinero.formatear(contabilidad.saldoCuenta(libro, "1010", "")), "122.648,00");
-assertEq(dinero.formatear(contabilidad.saldoCuenta(libro, "1100", "")), "12.100,00");
-assertEq(dinero.formatear(contabilidad.saldoCuenta(libro, "2100", "")), "-8.400,00");
-assertEq(dinero.formatear(contabilidad.saldoCuenta(libro, "1200", "")), "3.402,00");
-assertEq(dinero.formatear(contabilidad.saldoCuenta(libro, "3100", "")), "0,00");
+assertEq(money.format(ledger.accountBalance(book, "1000", "")), "56.050,00");
+assertEq(money.format(ledger.accountBalance(book, "1010", "")), "122.648,00");
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "12.100,00");
+assertEq(money.format(ledger.accountBalance(book, "2100", "")), "-8.400,00");
+assertEq(money.format(ledger.accountBalance(book, "1200", "")), "3.402,00");
+assertEq(money.format(ledger.accountBalance(book, "3100", "")), "0,00");
 
-let resultados = contabilidad.estadoResultados(libro, "", "");
-assertEq(dinero.formatear(resultados.totalIngresos), "40.000,00");
-assertEq(dinero.formatear(resultados.totalGastos), "12.700,00");
-assertEq(dinero.formatear(resultados.resultado), "27.300,00");
+let incomeStatement = ledger.incomeStatement(book, "", "");
+assertEq(money.format(incomeStatement.totalIncome), "40.000,00");
+assertEq(money.format(incomeStatement.totalExpenses), "12.700,00");
+assertEq(money.format(incomeStatement.result), "27.300,00");
 
-let situacion = contabilidad.situacionPatrimonial(libro, "");
-assertEq(dinero.formatear(situacion.totalActivo), "235.700,00");
-assertEq(dinero.formatear(situacion.totalPasivo), "8.400,00");
-assertEq(dinero.formatear(situacion.totalPatrimonioConResultado), "227.300,00");
-assertEq(situacion.cuadra, true);
+let position = ledger.balanceSheet(book, "");
+assertEq(money.format(position.totalAssets), "235.700,00");
+assertEq(money.format(position.totalLiabilities), "8.400,00");
+assertEq(money.format(position.totalEquityWithResult), "227.300,00");
+assertEq(position.balanced, true);
 
-assertEq(facturas.buscar(libro, "V-0001-2026").estado, "pagada");
-assertEq(facturas.buscar(libro, "V-0002-2026").estado, "pagada");
-assertEq(facturas.buscar(libro, "V-0003-2026").estado, "pendiente");
-assertEq(facturas.buscar(libro, "C-0001-2026").estado, "pagada");
-assertEq(dinero.formatear(facturas.pendiente(facturas.buscar(libro, "V-0003-2026"))), "12.100,00");
+assertEq(invoices.find(book, "V-0001-2026").status, "paid");
+assertEq(invoices.find(book, "V-0002-2026").status, "paid");
+assertEq(invoices.find(book, "V-0003-2026").status, "pending");
+assertEq(invoices.find(book, "C-0001-2026").status, "paid");
+assertEq(money.format(invoices.pending(invoices.find(book, "V-0003-2026"))), "12.100,00");
 
-let iva = facturas.resumenIva(libro, "", "");
-assertEq(iva.ventas, 3);
-assertEq(iva.compras, 1);
-assertEq(dinero.formatear(iva.ivaAPagar), "4.998,00");
+let vatReport = invoices.vatSummary(book, "", "");
+assertEq(vatReport.sales, 3);
+assertEq(vatReport.purchases, 1);
+assertEq(money.format(vatReport.vatPayable), "4.998,00");
 
-let texto = demo.texto(false);
-assertEq(texto.contains("ECONOVA · SISTEMA CONTABLE"), true);
-assertEq(texto.contains("Saldo a pagar: 4.998,00"), true);
-assertEq(texto.contains("Cuadra: sí"), true);
-assertEq(texto.contains("\u001b["), false);
-assertEq(demo.texto(true).contains("\u001b["), true);
+let rendered = demo.text(false);
+assertEq(rendered.contains("ECONOVA · SISTEMA CONTABLE"), true);
+assertEq(rendered.contains("Saldo a pagar: 4.998,00"), true);
+assertEq(rendered.contains("Cuadra: sí"), true);
+assertEq(rendered.contains("\u001b["), false);
+assertEq(demo.text(true).contains("\u001b["), true);
 
 print("demo_test: ok");

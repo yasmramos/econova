@@ -272,14 +272,14 @@ econova/
 ├── src/
 │   ├── main.oskl               punto de entrada
 │   └── econova/
-│       ├── dinero.oskl         decimales exactos y formato monetario
-│       ├── cuentas.oskl        tipos, naturalezas y plan de cuentas
-│       ├── terceros.oskl       clientes y proveedores
-│       ├── asientos.oskl       construcción, validación e ids
-│       ├── libro.oskl          saldos, balance, resultados, patrimonio, cierre
-│       ├── facturas.oskl       ventas, compras, IVA, cobros y pagos
-│       ├── informes.oskl       informes de texto
-│       ├── persistencia.oskl   JSON y CSV
+│       ├── money.oskl          decimales exactos y formato monetario
+│       ├── accounts.oskl       tipos, naturalezas y plan de cuentas
+│       ├── parties.oskl        clientes y proveedores
+│       ├── journal.oskl        construcción, validación e ids
+│       ├── ledger.oskl         saldos, balance, resultados, patrimonio, cierre
+│       ├── invoices.oskl       ventas, compras, IVA, cobros y pagos
+│       ├── reports.oskl        informes de texto
+│       ├── persistence.oskl    JSON y CSV
 │       ├── demo.oskl           libro de ejemplo
 │       └── cli.oskl            interfaz de línea de comandos
 └── tests/                      nueve suites de pruebas
@@ -299,7 +299,7 @@ También puede ejecutar una suite sola:
 
 ```sh
 OSKEL_MODULE_ROOT=src OSKEL_STDLIB=/ruta/a/Oskel/std \
-  /ruta/a/Oskel/build/oskel tests/libro_test.oskl
+  /ruta/a/Oskel/build/oskel tests/ledger_test.oskl
 ```
 
 Con `oskelp`:
@@ -315,11 +315,15 @@ El libro completo vive en un único JSON legible:
 ```json
 {
   "version": 1,
-  "empresa": {"nombre": "Mi PyME SRL", "idFiscal": "30-12345678-9", "moneda": "$"},
-  "cuentas": [{"codigo": "1000", "nombre": "Caja", "tipo": "activo", "imputable": true}],
-  "asientos": [{"id": "A-...", "fecha": "2026-01-05", "lineas": [{"cuenta": "1100", "debe": "30250.00", "haber": "0.00"}]}]
+  "company": {"name": "Mi PyME SRL", "taxId": "30-12345678-9", "currency": "$"},
+  "accounts": [{"code": "1000", "name": "Caja", "type": "asset", "side": "debit", "postable": true}],
+  "entries": [{"id": "A-...", "date": "2026-01-05", "type": "sale", "lines": [{"account": "1100", "debit": "30250.00", "credit": "0.00"}]}]
 }
 ```
+
+Las claves y los valores internos del JSON están en inglés (`asset`, `debit`,
+`sale`, `paid`). La interfaz sigue mostrando las etiquetas en español
+(`Activo`, `deudora`, `venta`, `pagada`).
 
 Los importes se guardan como texto (`"30250.00"`) para que una carga no cambie
 un centavo. Para respaldar, copie el archivo JSON. Para intercambiar el diario
@@ -333,10 +337,10 @@ depreciación automática, presupuestos, inventario permanente, permisos de
 usuario, base de datos ni interfaz gráfica. La arquitectura está separada por
 módulos para agregarlos sin tocar el núcleo:
 
-- `dinero.oskl` y `asientos.oskl` no saben nada de facturas ni de la CLI.
-- `libro.oskl` sólo conoce cuentas, terceros y asientos.
-- `facturas.oskl` compone asientos y no imprime nada.
-- `informes.oskl` sólo lee el libro.
+- `money.oskl` y `journal.oskl` no saben nada de facturas ni de la CLI.
+- `ledger.oskl` sólo conoce cuentas, terceros y asientos.
+- `invoices.oskl` compone asientos y no imprime nada.
+- `reports.oskl` sólo lee el libro.
 - `cli.oskl` es la única capa que toca archivos y la salida estándar.
 
 ## Licencia
