@@ -1,0 +1,5 @@
+// Punto de entrada de Econova. `oskel src/main.oskl` lo ejecuta en la VM.
+
+import econova.cli;
+
+exit(cli.ejecutar(args()));

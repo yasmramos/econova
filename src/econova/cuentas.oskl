@@ -1,0 +1,186 @@
+// El plan de cuentas.
+//
+// Una cuenta es un mapa `{codigo, nombre, tipo, naturaleza, imputable}`. El
+// `tipo` es el enum `TipoCuenta` y la `naturaleza` es el lado que la aumenta
+// (`deudora` para activo y gasto, `acreedora` para pasivo, patrimonio e
+// ingreso). `imputable` distingue una cuenta de movimiento de una agrupadora:
+// sólo las imputables reciben asientos.
+
+enum TipoCuenta { Activo, Pasivo, Patrimonio, Ingreso, Gasto }
+
+fn tipoNombre(tipo: TipoCuenta): string {
+  switch (tipo) {
+    case TipoCuenta.Activo: { return "Activo"; }
+    case TipoCuenta.Pasivo: { return "Pasivo"; }
+    case TipoCuenta.Patrimonio: { return "Patrimonio"; }
+    case TipoCuenta.Ingreso: { return "Ingreso"; }
+    case TipoCuenta.Gasto: { return "Gasto"; }
+  }
+  return "Desconocido";
+}
+
+fn tipoClave(tipo: TipoCuenta): string {
+  switch (tipo) {
+    case TipoCuenta.Activo: { return "activo"; }
+    case TipoCuenta.Pasivo: { return "pasivo"; }
+    case TipoCuenta.Patrimonio: { return "patrimonio"; }
+    case TipoCuenta.Ingreso: { return "ingreso"; }
+    case TipoCuenta.Gasto: { return "gasto"; }
+  }
+  return "desconocido";
+}
+
+fn tryParseTipo(texto: any): map {
+  if (type(texto) != "string") {
+    return {ok: false, value: nil, error: "cuenta: el tipo debe ser un texto"};
+  }
+  let clave = texto.trim().lower();
+  if (clave == "activo" || clave == "activos") {
+    return {ok: true, value: TipoCuenta.Activo, error: nil};
+  }
+  if (clave == "pasivo" || clave == "pasivos") {
+    return {ok: true, value: TipoCuenta.Pasivo, error: nil};
+  }
+  if (clave == "patrimonio" || clave == "capital" || clave == "equity") {
+    return {ok: true, value: TipoCuenta.Patrimonio, error: nil};
+  }
+  if (clave == "ingreso" || clave == "ingresos" || clave == "revenue") {
+    return {ok: true, value: TipoCuenta.Ingreso, error: nil};
+  }
+  if (clave == "gasto" || clave == "gastos" || clave == "expense") {
+    return {ok: true, value: TipoCuenta.Gasto, error: nil};
+  }
+  return {ok: false, value: nil,
+    error: "cuenta: tipo desconocido '" + texto
+    + "' (use activo, pasivo, patrimonio, ingreso o gasto)"};
+}
+
+fn parseTipo(texto: string): TipoCuenta {
+  let resultado = tryParseTipo(texto);
+  if (!resultado.ok) {
+    panic(resultado.error);
+  }
+  return resultado.value;
+}
+
+fn esDeudora(tipo: TipoCuenta): bool {
+  return tipo == TipoCuenta.Activo || tipo == TipoCuenta.Gasto;
+}
+
+fn naturaleza(tipo: TipoCuenta): string {
+  return esDeudora(tipo) ? "deudora" : "acreedora";
+}
+
+fn _soloDigitos(texto: string): bool {
+  if (len(texto) == 0) {
+    return false;
+  }
+  for caracter in texto.chars() {
+    if (caracter < "0" || caracter > "9") {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn crearConNaturaleza(codigo: string, nombre: string, tipo: TipoCuenta,
+nat: string, imputable: bool): map {
+  if (!_soloDigitos(codigo)) {
+    panic("cuenta: el código '" + codigo + "' debe contener sólo dígitos");
+  }
+  if (len(nombre.trim()) == 0) {
+    panic("cuenta: el nombre no puede estar vacío");
+  }
+  if (nat != "deudora" && nat != "acreedora") {
+    panic("cuenta: la naturaleza debe ser deudora o acreedora");
+  }
+  return {
+    codigo: codigo,
+    nombre: nombre.trim(),
+    tipo: tipo,
+    naturaleza: nat,
+    imputable: imputable,
+  };
+}
+
+fn crear(codigo: string, nombre: string, tipo: TipoCuenta, imputable: bool): map {
+  return crearConNaturaleza(codigo, nombre, tipo, naturaleza(tipo), imputable);
+}
+
+fn validar(cuenta: any): map {
+  if (type(cuenta) != "map") {
+    panic("cuenta: se esperaba un mapa");
+  }
+  if (type(cuenta.codigo) != "string" || !_soloDigitos(cuenta.codigo)) {
+    panic("cuenta: el código debe ser un texto de dígitos");
+  }
+  if (type(cuenta.nombre) != "string" || len(cuenta.nombre.trim()) == 0) {
+    panic("cuenta: el nombre debe ser un texto no vacío");
+  }
+  if (type(cuenta.tipo) != "int" || cuenta.tipo < 0 || cuenta.tipo > 4) {
+    panic("cuenta: el tipo debe ser un TipoCuenta");
+  }
+  if (cuenta.naturaleza != "deudora" && cuenta.naturaleza != "acreedora") {
+    panic("cuenta: la naturaleza debe ser deudora o acreedora");
+  }
+  if (type(cuenta.imputable) != "bool") {
+    panic("cuenta: 'imputable' debe ser un booleano");
+  }
+  return cuenta;
+}
+
+// El plan de una PyME de servicios y comercio. La 1590 es una contra-cuenta
+// del activo y la 3100 acumula los resultados de los ejercicios cerrados.
+fn planPorDefecto(): array {
+  return [
+  crear("1000", "Caja", TipoCuenta.Activo, true),
+  crear("1010", "Banco", TipoCuenta.Activo, true),
+  crear("1100", "Cuentas por cobrar clientes", TipoCuenta.Activo, true),
+  crear("1200", "IVA crédito fiscal", TipoCuenta.Activo, true),
+  crear("1300", "Mercaderías", TipoCuenta.Activo, true),
+  crear("1400", "Anticipos a proveedores", TipoCuenta.Activo, true),
+  crear("1500", "Muebles y útiles", TipoCuenta.Activo, true),
+  crear("1510", "Equipos de cómputo", TipoCuenta.Activo, true),
+  crearConNaturaleza("1590", "Depreciación acumulada", TipoCuenta.Activo, "acreedora", true),
+  crear("2000", "Cuentas por pagar proveedores", TipoCuenta.Pasivo, true),
+  crear("2100", "IVA débito fiscal", TipoCuenta.Pasivo, true),
+  crear("2200", "Sueldos y cargas sociales a pagar", TipoCuenta.Pasivo, true),
+  crear("2300", "Impuestos a pagar", TipoCuenta.Pasivo, true),
+  crear("2400", "Préstamos bancarios", TipoCuenta.Pasivo, true),
+  crear("3000", "Capital social", TipoCuenta.Patrimonio, true),
+  crear("3100", "Resultados acumulados", TipoCuenta.Patrimonio, true),
+  crear("3200", "Resultado del ejercicio", TipoCuenta.Patrimonio, true),
+  crear("4000", "Ventas", TipoCuenta.Ingreso, true),
+  crear("4100", "Prestación de servicios", TipoCuenta.Ingreso, true),
+  crear("4200", "Otros ingresos", TipoCuenta.Ingreso, true),
+  crear("5000", "Costo de mercaderías vendidas", TipoCuenta.Gasto, true),
+  crear("5100", "Sueldos y jornales", TipoCuenta.Gasto, true),
+  crear("5200", "Alquileres", TipoCuenta.Gasto, true),
+  crear("5300", "Servicios básicos", TipoCuenta.Gasto, true),
+  crear("5400", "Honorarios profesionales", TipoCuenta.Gasto, true),
+  crear("5500", "Depreciaciones", TipoCuenta.Gasto, true),
+  crear("5600", "Gastos bancarios", TipoCuenta.Gasto, true),
+  crear("5700", "Impuestos y tasas", TipoCuenta.Gasto, true),
+  crear("5900", "Otros gastos", TipoCuenta.Gasto, true),
+  ];
+}
+
+// `codigo -> cuenta`, el índice que usa toda validación de asientos.
+fn porCodigo(cuentas: array): map {
+  let indice = {};
+  for cuenta in cuentas {
+    validar(cuenta);
+    if (indice[cuenta.codigo] != nil) {
+      panic("cuenta: código duplicado '" + cuenta.codigo + "'");
+    }
+    indice[cuenta.codigo] = cuenta;
+  }
+  return indice;
+}
+
+// Las cuentas ordenadas por código, para que todo informe sea determinista.
+fn ordenadas(cuentas: array): array {
+  let copia = cuentas.clone();
+  copia.sort((izquierda: any, derecha: any) => izquierda.codigo < derecha.codigo);
+  return copia;
+}

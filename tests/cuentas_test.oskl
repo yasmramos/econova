@@ -1,0 +1,38 @@
+// El plan de cuentas: tipos, naturalezas, códigos y duplicados.
+
+import econova.cuentas as cuentas;
+
+let plan = cuentas.planPorDefecto();
+assertEq(len(plan), 29);
+
+let indice = cuentas.porCodigo(plan);
+assertEq(indice["1000"].nombre, "Caja");
+assertEq(indice["1000"].tipo, cuentas.TipoCuenta.Activo);
+assertEq(indice["1000"].naturaleza, "deudora");
+assertEq(indice["1000"].imputable, true);
+assertEq(indice["1590"].naturaleza, "acreedora");
+assertEq(indice["2100"].tipo, cuentas.TipoCuenta.Pasivo);
+assertEq(indice["3100"].tipo, cuentas.TipoCuenta.Patrimonio);
+assertEq(indice["4100"].tipo, cuentas.TipoCuenta.Ingreso);
+assertEq(indice["5100"].tipo, cuentas.TipoCuenta.Gasto);
+
+assertEq(cuentas.tipoNombre(cuentas.TipoCuenta.Ingreso), "Ingreso");
+assertEq(cuentas.tipoClave(cuentas.TipoCuenta.Patrimonio), "patrimonio");
+assertEq(cuentas.esDeudora(cuentas.TipoCuenta.Gasto), true);
+assertEq(cuentas.esDeudora(cuentas.TipoCuenta.Pasivo), false);
+
+assertEq(cuentas.tryParseTipo("Activo").value, cuentas.TipoCuenta.Activo);
+assertEq(cuentas.tryParseTipo("ingresos").value, cuentas.TipoCuenta.Ingreso);
+assertEq(cuentas.tryParseTipo("otro").ok, false);
+
+let ordenadas = cuentas.ordenadas([
+cuentas.crear("2000", "B", cuentas.TipoCuenta.Pasivo, true),
+cuentas.crear("1000", "A", cuentas.TipoCuenta.Activo, true),
+]);
+assertEq(ordenadas[0].codigo, "1000");
+
+assertEq(pcall(() => cuentas.crear("10A", "Mala", cuentas.TipoCuenta.Activo, true)).ok, false);
+assertEq(pcall(() => cuentas.crear("1000", " ", cuentas.TipoCuenta.Activo, true)).ok, false);
+assertEq(pcall(() => cuentas.porCodigo([indice["1000"], indice["1000"]])).ok, false);
+
+print("cuentas_test: ok");

@@ -1,0 +1,549 @@
+// La interfaz de línea de comandos.
+//
+// `ejecutar` analiza las opciones globales con `std.cli`, despacha el comando
+// y devuelve el código de salida. Los comandos que modifican el libro lo
+// cargan, aplican una operación, lo guardan e imprimen una confirmación; los
+// informes sólo lo leen.
+
+import std.cli;
+import std.datetime;
+import { exists, readText } from std.fs;
+import econova.dinero as dinero;
+import econova.cuentas as cuentas;
+import econova.terceros as terceros;
+import econova.asientos as asientos;
+import econova.facturas as facturas;
+import econova.libro as contabilidad;
+import econova.informes as informes;
+import econova.persistencia as persistencia;
+import econova.demo as demo;
+
+const VERSION = "1.0.0";
+
+fn spec(): map {
+  return {
+    name: "econova",
+    description: "Sistema contable de partida doble.",
+    options: [
+    {name: "datos", short: "d", kind: "string", def: "datos/econova.json",
+      help: "Libro JSON (por defecto datos/econova.json)."},
+    {name: "desde", kind: "string", help: "Fecha inicial AAAA-MM-DD."},
+    {name: "hasta", kind: "string", help: "Fecha final AAAA-MM-DD."},
+    {name: "ejercicio", kind: "int", help: "Atajo: del 1 de enero al 31 de diciembre del año."},
+    {name: "color", kind: "flag", help: "Colorea los títulos de los informes."},
+    {name: "verbose", short: "v", kind: "flag", help: "Muestra el libro cargado."},
+    {name: "empresa", kind: "string", def: "Mi Empresa",
+      help: "Nombre de la empresa para 'iniciar'."},
+    {name: "id-fiscal", kind: "string", def: "",
+      help: "Identificación fiscal para 'iniciar'."},
+    {name: "moneda", kind: "string", def: "$",
+      help: "Símbolo de moneda para 'iniciar'."},
+    {name: "forzar", kind: "flag", help: "Sobrescribe el libro existente en 'iniciar'."},
+    {name: "ref", kind: "string", def: "", help: "Referencia de un asiento manual."},
+    {name: "vencimiento", kind: "string", def: "",
+      help: "Vencimiento de una factura (por defecto, 30 días)."},
+    {name: "agrupadora", kind: "flag",
+      help: "Crea una cuenta agrupadora (no imputable)."},
+    {name: "notas", kind: "string", def: "", help: "Observaciones de una factura."},
+    ],
+    positionals: [
+    {name: "comando"},
+    {name: "args", variadic: true},
+    ],
+  };
+}
+
+fn ayuda(): string {
+  return "Econova · Sistema contable de partida doble\n"
+  + "\n"
+  + "Uso: econova <comando> [argumentos] [opciones]\n"
+  + "\n"
+  + "Opciones globales:\n"
+  + "  -d, --datos <ruta>       Libro JSON (por defecto datos/econova.json)\n"
+  + "      --desde <fecha>      Fecha inicial AAAA-MM-DD\n"
+  + "      --hasta <fecha>      Fecha final AAAA-MM-DD\n"
+  + "      --ejercicio <año>    Atajo: 01-01 a 12-31 del año\n"
+  + "      --color              Colorea los títulos de los informes\n"
+  + "  -v, --verbose            Muestra el libro cargado\n"
+  + "      --empresa <nombre>   Nombre de la empresa para 'iniciar'\n"
+  + "      --id-fiscal <texto>  Identificación fiscal para 'iniciar'\n"
+  + "      --moneda <símbolo>   Símbolo de moneda (por defecto $)\n"
+  + "      --forzar             Sobrescribe el libro en 'iniciar'\n"
+  + "      --ref <texto>        Referencia de un asiento manual\n"
+  + "      --vencimiento <f>    Vencimiento de una factura\n"
+  + "      --agrupadora         Crea una cuenta agrupadora (no imputable)\n"
+  + "      --notas <texto>      Observaciones de una factura\n"
+  + "\n"
+  + "Comandos:\n"
+  + "  demo                     Imprime un libro de ejemplo completo.\n"
+  + "  iniciar                  Crea el libro con el plan de cuentas por defecto.\n"
+  + "  resumen                  Indicadores principales (comando por defecto).\n"
+  + "  plan                     Lista el plan de cuentas.\n"
+  + "  cuenta listar            Lista las cuentas.\n"
+  + "  cuenta agregar <código> <nombre> <tipo>\n"
+  + "  cuenta ver <código>      Libro mayor de una cuenta.\n"
+  + "  tercero listar           Lista clientes y proveedores con su saldo.\n"
+  + "  tercero agregar <id> <nombre> <tipo> [identificación] [cuenta]\n"
+  + "  tercero ver <id>         Cuenta corriente de un tercero.\n"
+  + "  asiento <fecha> 'descripción' <cuenta>:<debe>:<haber>[:tercero[:documento]] ...\n"
+  + "  asiento ver <id>\n"
+  + "  asiento anular <id> [fecha]\n"
+  + "  factura venta <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ...\n"
+  + "  factura compra <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ...\n"
+  + "  factura listar [venta|compra]\n"
+  + "  factura ver <id>\n"
+  + "  factura cobrar <id> <cuenta> [fecha] [importe]\n"
+  + "  factura pagar <id> <cuenta> [fecha] [importe]\n"
+  + "  factura anular <id> [fecha]\n"
+  + "  diario                   Libro diario.\n"
+  + "  mayor <cuenta>           Libro mayor de una cuenta.\n"
+  + "  balance                  Balance de comprobación (sumas y saldos).\n"
+  + "  resultados               Estado de resultados.\n"
+  + "  situacion                Situación patrimonial.\n"
+  + "  iva                      Resumen y detalle de IVA.\n"
+  + "  terceros                 Mayor auxiliar de terceros.\n"
+  + "  cuenta-corriente <id>    Movimientos de un tercero.\n"
+  + "  comprobante <id>         Detalle de un asiento.\n"
+  + "  cerrar <año> [fecha]     Cierra el ejercicio contra resultados acumulados.\n"
+  + "  exportar <archivo.csv>   Exporta el diario a CSV.\n"
+  + "  importar <archivo.csv>   Importa asientos desde CSV.\n"
+  + "  version                  Muestra la versión.\n"
+  + "  ayuda                    Muestra esta ayuda.\n"
+  + "\n"
+  + "Ejemplos:\n"
+  + "  econova iniciar --empresa 'Mi PyME SRL' --id-fiscal '30-12345678-9'\n"
+  + "  econova factura venta 0001-2026 CLI001 2026-01-05 'Consultoría|4100|1|25000|21'\n"
+  + "  econova factura cobrar V-0001-2026 1010 2026-01-10\n"
+  + "  econova asiento 2026-01-31 'Sueldos' 5100:8000: 2200::8000\n"
+  + "  econova balance --ejercicio 2026\n"
+  + "  econova resultados --desde 2026-01-01 --hasta 2026-01-31\n"
+  + "\n"
+  + "Importes: se aceptan coma o punto decimal (1.234,56 o 1234.56).\n"
+  + "Cada línea de asiento lleva un solo lado positivo: 1100:1500: o 3000::1500.\n";
+}
+
+fn _texto(opciones: map, clave: string, defecto: string): string {
+  let valor = opciones[clave];
+  return valor == nil ? defecto : str(valor);
+}
+
+fn _rango(opciones: map): map {
+  var desde = _texto(opciones, "desde", "");
+  var hasta = _texto(opciones, "hasta", "");
+  let ejercicio = opciones.ejercicio;
+  if (ejercicio != nil && ejercicio != 0) {
+    desde = str(ejercicio) + "-01-01";
+    hasta = str(ejercicio) + "-12-31";
+  }
+  if (len(desde) > 0) {
+    if (!asientos.fechaValida(desde)) {
+      panic("uso: fecha inicial inválida '" + desde + "'");
+    }
+    desde = asientos.normalizarFecha(desde);
+  }
+  if (len(hasta) > 0) {
+    if (!asientos.fechaValida(hasta)) {
+      panic("uso: fecha final inválida '" + hasta + "'");
+    }
+    hasta = asientos.normalizarFecha(hasta);
+  }
+  if (len(desde) > 0 && len(hasta) > 0 && desde > hasta) {
+    panic("uso: el rango de fechas está invertido");
+  }
+  return {desde: desde, hasta: hasta};
+}
+
+fn _hoy(): string {
+  return datetime.format(datetime.today(), "%Y-%m-%d");
+}
+
+fn _fallo(mensaje: string, codigo: int): int {
+  eprint("econova: " + mensaje);
+  return codigo;
+}
+
+fn _uso(mensaje: string): any {
+  return error("uso: " + mensaje, 2);
+}
+
+fn _lineaAsiento(texto: string): map {
+  let partes = texto.split(":");
+  if (len(partes) < 3 || len(partes) > 5) {
+    panic(_uso("cada línea de asiento es <cuenta>:<debe>:<haber>[:tercero[:documento]]"));
+  }
+  let debe = len(partes[1]) == 0 ? dinero.cero() : dinero.parse(partes[1]);
+  let haber = len(partes[2]) == 0 ? dinero.cero() : dinero.parse(partes[2]);
+  if (dinero.esCero(debe) && dinero.esCero(haber)) {
+    panic(_uso("cada línea necesita un importe en el debe o en el haber"));
+  }
+  if (dinero.esPositivo(debe) && dinero.esPositivo(haber)) {
+    panic(_uso("cada línea lleva un solo lado positivo"));
+  }
+  return asientos.linea(partes[0], debe, haber,
+  len(partes) > 3 ? partes[3] : "",
+  len(partes) > 4 ? partes[4] : "");
+}
+
+fn _lineaFactura(texto: string): map {
+  let partes = texto.split("|");
+  if (len(partes) < 4 || len(partes) > 5) {
+    panic(_uso("cada línea de factura es descripción|cuenta|cantidad|precio[|iva]"));
+  }
+  return facturas.linea(partes[0], partes[1], partes[2], partes[3],
+  len(partes) > 4 ? partes[4] : "21");
+}
+
+fn _iniciar(opciones: map): int {
+  let ruta = _texto(opciones, "datos", "datos/econova.json");
+  if (exists(ruta) && opciones.forzar != true) {
+    return _fallo("ya existe un libro en '" + ruta + "'; use --forzar para reemplazarlo", 1);
+  }
+  let empresa = contabilidad.empresaPorDefecto(_texto(opciones, "empresa", "Mi Empresa"),
+  _texto(opciones, "id-fiscal", ""), _texto(opciones, "moneda", "$"));
+  let libro = contabilidad.nuevo(empresa);
+  persistencia.guardar(libro, ruta);
+  print("Libro inicializado en " + ruta + " con " + str(len(libro.cuentas)) + " cuentas.");
+  return 0;
+}
+
+fn _comandoCuenta(libro: map, argumentos: array, opciones: map, datos: string): int {
+  if (len(argumentos) == 0) {
+    panic(_uso("cuenta listar | agregar | ver"));
+  }
+  let color = opciones.color == true;
+  if (argumentos[0] == "listar") {
+    print(informes.planCuentas(libro, color));
+    return 0;
+  }
+  if (argumentos[0] == "ver") {
+    if (len(argumentos) != 2) {
+      panic(_uso("cuenta ver <código>"));
+    }
+    print(informes.mayor(libro, argumentos[1], "", "", color));
+    return 0;
+  }
+  if (argumentos[0] == "agregar") {
+    if (len(argumentos) != 4) {
+      panic(_uso("cuenta agregar <código> <nombre> <tipo>"));
+    }
+    let tipo = cuentas.tryParseTipo(argumentos[3]);
+    if (!tipo.ok) {
+      panic("uso: " + tipo.error);
+    }
+    let cuenta = cuentas.crear(argumentos[1], argumentos[2], tipo.value, opciones.agrupadora != true);
+    contabilidad.agregarCuenta(libro, cuenta);
+    persistencia.guardar(libro, datos);
+    print("Cuenta agregada: " + cuenta.codigo + "  " + cuenta.nombre
+    + "  (" + cuentas.tipoNombre(cuenta.tipo) + ")");
+    return 0;
+  }
+  panic(_uso("cuenta listar | agregar | ver"));
+  return 2;
+}
+
+fn _comandoTercero(libro: map, argumentos: array, opciones: map, datos: string): int {
+  if (len(argumentos) == 0) {
+    panic(_uso("tercero listar | agregar | ver"));
+  }
+  let color = opciones.color == true;
+  let rango = _rango(opciones);
+  if (argumentos[0] == "listar") {
+    print(informes.listaTerceros(libro, rango.hasta, color));
+    return 0;
+  }
+  if (argumentos[0] == "ver") {
+    if (len(argumentos) != 2) {
+      panic(_uso("tercero ver <id>"));
+    }
+    print(informes.cuentaCorriente(libro, argumentos[1], rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (argumentos[0] == "agregar") {
+    if (len(argumentos) < 4 || len(argumentos) > 6) {
+      panic(_uso("tercero agregar <id> <nombre> <tipo> [identificación] [cuenta]"));
+    }
+    let tipo = terceros.tryParseTipo(argumentos[3]);
+    if (!tipo.ok) {
+      panic("uso: " + tipo.error);
+    }
+    let tercero = terceros.crear(argumentos[1], argumentos[2], tipo.value,
+    len(argumentos) > 4 ? argumentos[4] : "", len(argumentos) > 5 ? argumentos[5] : "");
+    contabilidad.agregarTercero(libro, tercero);
+    persistencia.guardar(libro, datos);
+    print("Tercero agregado: " + tercero.id + "  " + tercero.nombre
+    + "  (" + terceros.tipoNombre(tercero.tipo) + ", cuenta " + tercero.cuenta + ")");
+    return 0;
+  }
+  panic(_uso("tercero listar | agregar | ver"));
+  return 2;
+}
+
+fn _comandoAsiento(libro: map, argumentos: array, opciones: map, datos: string): int {
+  if (len(argumentos) == 0) {
+    panic(_uso("asiento <fecha> 'descripción' <cuenta>:<debe>:<haber> ..."));
+  }
+  let color = opciones.color == true;
+  if (argumentos[0] == "ver") {
+    if (len(argumentos) != 2) {
+      panic(_uso("asiento ver <id>"));
+    }
+    print(informes.comprobante(libro, argumentos[1], color));
+    return 0;
+  }
+  if (argumentos[0] == "anular") {
+    if (len(argumentos) < 2 || len(argumentos) > 3) {
+      panic(_uso("asiento anular <id> [fecha]"));
+    }
+    let reverso = contabilidad.anularAsiento(libro, argumentos[1]);
+    persistencia.guardar(libro, datos);
+    print("Asiento anulado con el contra-asiento " + reverso.id + ".");
+    return 0;
+  }
+  var resto = argumentos;
+  if (argumentos[0] == "nuevo") {
+    resto = argumentos[1:];
+  }
+  if (len(resto) < 3) {
+    panic(_uso("asiento <fecha> 'descripción' <cuenta>:<debe>:<haber> ..."));
+  }
+  let lineas = [];
+  for texto in resto[2:] {
+    lineas[len(lineas)] = _lineaAsiento(texto);
+  }
+  let asiento = asientos.crear(resto[0], resto[1], _texto(opciones, "ref", ""), "manual", lineas);
+  let registrado = contabilidad.registrar(libro, asiento);
+  persistencia.guardar(libro, datos);
+  print("Asiento registrado: " + registrado.id + "  " + registrado.descripcion);
+  return 0;
+}
+
+fn _comandoFactura(libro: map, argumentos: array, opciones: map, datos: string): int {
+  if (len(argumentos) == 0) {
+    panic(_uso("factura venta|compra|listar|ver|cobrar|pagar|anular"));
+  }
+  let color = opciones.color == true;
+  let rango = _rango(opciones);
+  let accion = argumentos[0];
+  if (accion == "listar") {
+    if (len(argumentos) > 2) {
+      panic(_uso("factura listar [venta|compra]"));
+    }
+    print(informes.listaFacturas(libro, len(argumentos) == 2 ? argumentos[1] : "",
+    rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (accion == "ver") {
+    if (len(argumentos) != 2) {
+      panic(_uso("factura ver <id>"));
+    }
+    print(informes.facturaDetalle(libro, argumentos[1], color));
+    return 0;
+  }
+  if (accion == "anular") {
+    if (len(argumentos) < 2 || len(argumentos) > 3) {
+      panic(_uso("factura anular <id> [fecha]"));
+    }
+    let factura = facturas.anular(libro, argumentos[1], len(argumentos) > 2 ? argumentos[2] : "");
+    persistencia.guardar(libro, datos);
+    print("Factura anulada: " + factura.id + " (" + factura.estado + ")");
+    return 0;
+  }
+  if (accion == "cobrar" || accion == "pagar") {
+    if (len(argumentos) < 3 || len(argumentos) > 5) {
+      panic(_uso("factura " + accion + " <id> <cuenta> [fecha] [importe]"));
+    }
+    let fecha = len(argumentos) > 3 ? argumentos[3] : _hoy();
+    let importe = len(argumentos) > 4 ? argumentos[4] : "";
+    if (accion == "cobrar") {
+      facturas.cobrar(libro, argumentos[1], argumentos[2], fecha, importe);
+    } else {
+      facturas.pagar(libro, argumentos[1], argumentos[2], fecha, importe);
+    }
+    persistencia.guardar(libro, datos);
+    let factura = facturas.buscar(libro, argumentos[1]);
+    print("Factura " + factura.id + ": estado " + facturas.estadoActual(factura)
+    + ", pendiente " + dinero.formatear(facturas.pendiente(factura)));
+    return 0;
+  }
+  if (accion == "venta" || accion == "compra") {
+    if (len(argumentos) < 5) {
+      panic(_uso("factura " + accion
+      + " <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ..."));
+    }
+    let lineas = [];
+    for texto in argumentos[4:] {
+      lineas[len(lineas)] = _lineaFactura(texto);
+    }
+    let factura = facturas.crear(accion, argumentos[1], argumentos[2], argumentos[3],
+    _texto(opciones, "vencimiento", ""), lineas, _texto(opciones, "notas", ""));
+    facturas.registrar(libro, factura);
+    persistencia.guardar(libro, datos);
+    print("Factura " + factura.id + " registrada. Subtotal: "
+    + dinero.formatear(factura.subtotal) + "  IVA: " + dinero.formatear(factura.impuesto)
+    + "  Total: " + dinero.formatear(factura.total) + "  Asiento: " + factura.asiento);
+    return 0;
+  }
+  panic(_uso("factura venta|compra|listar|ver|cobrar|pagar|anular"));
+  return 2;
+}
+
+fn _ejecutarConLibro(comando: string, argumentos: array, opciones: map, datos: string): int {
+  let libro = persistencia.cargar(datos);
+  let color = opciones.color == true;
+  let rango = _rango(opciones);
+  if (opciones.verbose == true) {
+    eprint("econova: libro " + datos + " · " + str(len(libro.asientos)) + " asientos · "
+    + str(len(libro.facturas)) + " facturas");
+  }
+  if (comando == "resumen") {
+    print(informes.resumen(libro, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "plan") {
+    print(informes.planCuentas(libro, color));
+    return 0;
+  }
+  if (comando == "cuenta") {
+    return _comandoCuenta(libro, argumentos, opciones, datos);
+  }
+  if (comando == "tercero") {
+    return _comandoTercero(libro, argumentos, opciones, datos);
+  }
+  if (comando == "terceros") {
+    print(informes.listaTerceros(libro, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "asiento") {
+    return _comandoAsiento(libro, argumentos, opciones, datos);
+  }
+  if (comando == "factura") {
+    return _comandoFactura(libro, argumentos, opciones, datos);
+  }
+  if (comando == "diario") {
+    print(informes.diario(libro, rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "mayor") {
+    if (len(argumentos) != 1) {
+      panic(_uso("mayor <cuenta>"));
+    }
+    print(informes.mayor(libro, argumentos[0], rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "balance") {
+    print(informes.balance(libro, rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "resultados") {
+    print(informes.resultados(libro, rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "situacion") {
+    print(informes.situacion(libro, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "iva") {
+    print(informes.iva(libro, rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "cuenta-corriente") {
+    if (len(argumentos) != 1) {
+      panic(_uso("cuenta-corriente <id>"));
+    }
+    print(informes.cuentaCorriente(libro, argumentos[0], rango.desde, rango.hasta, color));
+    return 0;
+  }
+  if (comando == "comprobante") {
+    if (len(argumentos) != 1) {
+      panic(_uso("comprobante <id>"));
+    }
+    print(informes.comprobante(libro, argumentos[0], color));
+    return 0;
+  }
+  if (comando == "cerrar") {
+    if (len(argumentos) < 1 || len(argumentos) > 2) {
+      panic(_uso("cerrar <año> [fecha]"));
+    }
+    let anio = int(argumentos[0]);
+    let resultado = contabilidad.cerrarEjercicio(libro, anio, len(argumentos) > 1 ? argumentos[1] : "");
+    persistencia.guardar(libro, datos);
+    var detalle = "";
+    if (len(resultado.asiento) > 0) {
+      detalle = "  Asiento: " + resultado.asiento;
+    }
+    print("Ejercicio " + str(anio) + " cerrado. Resultado: "
+    + dinero.formatear(resultado.resultado) + detalle);
+    return 0;
+  }
+  if (comando == "exportar") {
+    if (len(argumentos) != 1) {
+      panic(_uso("exportar <archivo.csv>"));
+    }
+    persistencia.guardarCsv(libro, argumentos[0]);
+    print("Exportados " + str(len(libro.asientos)) + " asientos a " + argumentos[0] + ".");
+    return 0;
+  }
+  if (comando == "importar") {
+    if (len(argumentos) != 1) {
+      panic(_uso("importar <archivo.csv>"));
+    }
+    if (!exists(argumentos[0])) {
+      panic(error("no existe el archivo '" + argumentos[0] + "'", 1));
+    }
+    let cantidad = persistencia.importarCsv(libro, readText(argumentos[0]));
+    persistencia.guardar(libro, datos);
+    print("Importados " + str(cantidad) + " asientos desde " + argumentos[0] + ".");
+    return 0;
+  }
+  panic(_uso("comando desconocido '" + comando + "'; use 'econova ayuda'"));
+  return 2;
+}
+
+fn _resultadoProtegido(resultado: map): int {
+  if (!resultado.ok) {
+    let mensaje = str(resultado.error);
+    eprint("econova: " + mensaje);
+    if (resultado.error.code == 2 || mensaje.startsWith("uso: ")) {
+      return 2;
+    }
+    return 1;
+  }
+  return resultado.value;
+}
+
+fn ejecutar(argv: array): int {
+  let analizado = cli.parse(argv, spec());
+  if (analizado.help) {
+    print(ayuda());
+    return 0;
+  }
+  if (!analizado.ok) {
+    for mensaje in analizado.errors {
+      eprint("econova: " + mensaje);
+    }
+    return 2;
+  }
+  let comando = analizado.positionals[0] == nil ? "resumen" : analizado.positionals[0];
+  let argumentos = analizado.positionals[1] == nil ? [] : analizado.positionals[1];
+  let opciones = analizado.options;
+  if (comando == "ayuda" || comando == "help") {
+    print(ayuda());
+    return 0;
+  }
+  if (comando == "version") {
+    print("econova " + VERSION + "  ·  Oskel");
+    return 0;
+  }
+  if (comando == "demo") {
+    print(demo.texto(opciones.color == true));
+    return 0;
+  }
+  if (comando == "iniciar") {
+    return _resultadoProtegido(pcall(_iniciar, opciones));
+  }
+  let datos = _texto(opciones, "datos", "datos/econova.json");
+  if (!exists(datos)) {
+    return _fallo("no hay libro en '" + datos + "'; ejecute 'econova iniciar'", 1);
+  }
+  return _resultadoProtegido(pcall(_ejecutarConLibro, comando, argumentos, opciones, datos));
+}

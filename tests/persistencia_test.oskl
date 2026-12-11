@@ -1,0 +1,86 @@
+// Persistencia: ida y vuelta por JSON y por CSV.
+
+import { exists, readText } from std.fs;
+import std.fs.dir as dir;
+import econova.dinero as dinero;
+import econova.terceros as terceros;
+import econova.libro as contabilidad;
+import econova.persistencia as persistencia;
+import econova.demo as demo;
+
+let ruta = "/tmp/econova-persistencia-test.json";
+let rutaCsv = "/tmp/econova-persistencia-test.csv";
+if (dir.exists(ruta)) {
+  dir.remove(ruta);
+}
+if (dir.exists(rutaCsv)) {
+  dir.remove(rutaCsv);
+}
+
+let libro = demo.libro();
+let antes = contabilidad.filasBalance(libro, "", "");
+persistencia.guardar(libro, ruta);
+assertEq(exists(ruta), true);
+
+let cargado = persistencia.cargar(ruta);
+assertEq(len(cargado.cuentas), len(libro.cuentas));
+assertEq(cargado.porCodigo["1590"].naturaleza, "acreedora");
+assertEq(len(cargado.terceros), len(libro.terceros));
+assertEq(len(cargado.asientos), len(libro.asientos));
+assertEq(len(cargado.facturas), len(libro.facturas));
+assertEq(cargado.empresa.nombre, "Estudio Nova S.A.");
+assertEq(cargado.asientos[0].id, libro.asientos[0].id);
+assertEq(cargado.asientos[len(cargado.asientos) - 1].id,
+libro.asientos[len(libro.asientos) - 1].id);
+let despues = contabilidad.filasBalance(cargado, "", "");
+assertEq(dinero.formatear(despues.totalDebe), dinero.formatear(antes.totalDebe));
+assertEq(dinero.formatear(despues.totalDeudor), dinero.formatear(antes.totalDeudor));
+assertEq(dinero.formatear(despues.totalHaber), dinero.formatear(antes.totalHaber));
+assertEq(despues.cuadra, true);
+
+let factura = cargado.facturas[0];
+assertEq(factura.id, libro.facturas[0].id);
+assertEq(factura.estado, libro.facturas[0].estado);
+assertEq(dinero.formatear(factura.total), dinero.formatear(libro.facturas[0].total));
+assertEq(len(factura.pagos), len(libro.facturas[0].pagos));
+
+persistencia.guardarCsv(libro, rutaCsv);
+assertEq(exists(rutaCsv), true);
+
+let importado = contabilidad.nuevo(contabilidad.empresaPorDefecto("Importado", "", "$"));
+contabilidad.agregarTercero(importado,
+terceros.crear("CLI001", "Andes SRL", terceros.TipoTercero.Cliente, "", "1100"));
+contabilidad.agregarTercero(importado,
+terceros.crear("CLI002", "Consumidor final", terceros.TipoTercero.Cliente, "", "1100"));
+contabilidad.agregarTercero(importado,
+terceros.crear("PROV001", "Insumos del Sur SRL", terceros.TipoTercero.Proveedor, "", "2000"));
+let cantidad = persistencia.importarCsv(importado, readText(rutaCsv));
+assertEq(cantidad, len(libro.asientos));
+assertEq(len(importado.asientos), len(libro.asientos));
+let reimportado = contabilidad.filasBalance(importado, "", "");
+assertEq(dinero.formatear(reimportado.totalDebe), dinero.formatear(antes.totalDebe));
+assertEq(dinero.formatear(reimportado.totalHaber), dinero.formatear(antes.totalHaber));
+assertEq(reimportado.cuadra, true);
+
+let anulable = demo.libro();
+let primero = anulable.asientos[0];
+contabilidad.anularAsiento(anulable, primero.id);
+persistencia.guardar(anulable, ruta);
+let conAnulado = persistencia.cargar(ruta);
+assertEq(conAnulado.asientos[0].anulado, true);
+assertEq(conAnulado.asientos[0].anuladoPor != "", true);
+assertEq(len(conAnulado.asientos), len(anulable.asientos));
+
+let cerrado = demo.libro();
+let cierre = contabilidad.cerrarEjercicio(cerrado, 2026, "");
+persistencia.guardar(cerrado, ruta);
+let conCierre = persistencia.cargar(ruta);
+assertEq(conCierre.periodos["2026"], "cerrado");
+assertEq(len(conCierre.cierres), 1);
+assertEq(dinero.formatear(conCierre.cierres[0].resultado), dinero.formatear(cierre.resultado));
+assertEq(dinero.formatear(contabilidad.saldoCuenta(conCierre, "3100", "")), "-27.300,00");
+assertEq(contabilidad.situacionPatrimonial(conCierre, "").cuadra, true);
+
+dir.remove(ruta);
+dir.remove(rutaCsv);
+print("persistencia_test: ok");
