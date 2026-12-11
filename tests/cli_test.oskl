@@ -1,0 +1,87 @@
+// La interfaz de línea de comandos: inicio, altas, asientos, facturas,
+// informes, CSV, cierre y códigos de salida.
+
+import std.fs.dir as dir;
+import econova.cli as cli;
+import econova.persistencia as persistencia;
+
+let ruta = "/tmp/econova-cli-test.json";
+let ruta2 = "/tmp/econova-cli-import.json";
+let rutaCsv = "/tmp/econova-cli-test.csv";
+for archivo in [ruta, ruta2, rutaCsv] {
+  if (dir.exists(archivo)) {
+    dir.remove(archivo);
+  }
+}
+
+assertEq(cli.ejecutar(["version"]), 0);
+assertEq(cli.ejecutar(["ayuda"]), 0);
+assertEq(cli.ejecutar(["demo"]), 0);
+
+assertEq(cli.ejecutar(["iniciar", "-d", ruta, "--empresa", "CLI Test",
+"--id-fiscal", "30-9"]), 0);
+assertEq(cli.ejecutar(["iniciar", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["iniciar", "-d", ruta, "--forzar", "--empresa", "CLI Test"]), 0);
+assertEq(cli.ejecutar(["plan", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["resumen", "-d", ruta]), 0);
+
+assertEq(cli.ejecutar(["cuenta", "agregar", "1800", "Software", "activo", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["cuenta", "agregar", "1800", "Otra", "activo", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["cuenta", "agregar", "1801", "Mala", "inventado", "-d", ruta]), 2);
+assertEq(cli.ejecutar(["cuenta", "listar", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["cuenta", "ver", "1010", "-d", ruta]), 0);
+
+assertEq(cli.ejecutar(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "30-1", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["tercero", "agregar", "C1", "Repetido", "cliente", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["tercero", "listar", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["tercero", "ver", "C1", "-d", ruta]), 0);
+
+assertEq(cli.ejecutar(["asiento", "2026-01-01", "Aporte", "1010:100:", "3000::100", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["asiento", "2026-01-01", "Malo", "1010:10:", "3000::9", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["asiento", "2026-01-02", "Anulable", "1010:5:", "3000::5", "-d", ruta]), 0);
+
+let libro = persistencia.cargar(ruta);
+let anulable = libro.asientos[1];
+assertEq(cli.ejecutar(["comprobante", anulable.id, "-d", ruta]), 0);
+assertEq(cli.ejecutar(["asiento", "anular", anulable.id, "-d", ruta]), 0);
+
+assertEq(cli.ejecutar(["factura", "venta", "0001-2026", "C1", "2026-01-03",
+"Servicio|4100|1|50|21", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["factura", "listar", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["factura", "ver", "V-0001-2026", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["factura", "pagar", "V-0001-2026", "1010", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["factura", "cobrar", "V-0001-2026", "1010", "2026-01-04", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["factura", "anular", "V-0001-2026", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["factura", "venta", "0002-2026", "C1", "2026-01-05",
+"Servicio|1300|1|50|21", "-d", ruta]), 1);
+
+assertEq(cli.ejecutar(["diario", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["mayor", "1010", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["balance", "-d", ruta, "--ejercicio", "2026"]), 0);
+assertEq(cli.ejecutar(["resultados", "-d", ruta, "--ejercicio", "2026"]), 0);
+assertEq(cli.ejecutar(["situacion", "-d", ruta, "--ejercicio", "2026"]), 0);
+assertEq(cli.ejecutar(["iva", "-d", ruta, "--ejercicio", "2026"]), 0);
+assertEq(cli.ejecutar(["terceros", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["cuenta-corriente", "C1", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["balance", "-d", ruta, "--desde", "2026-02-01", "--hasta", "2026-01-01"]), 2);
+
+assertEq(cli.ejecutar(["exportar", rutaCsv, "-d", ruta]), 0);
+assertEq(cli.ejecutar(["iniciar", "-d", ruta2]), 0);
+assertEq(cli.ejecutar(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "-d", ruta2]), 0);
+assertEq(cli.ejecutar(["importar", rutaCsv, "-d", ruta2]), 0);
+assertEq(len(persistencia.cargar(ruta2).asientos), 5);
+
+assertEq(cli.ejecutar(["cerrar", "2026", "-d", ruta]), 0);
+assertEq(cli.ejecutar(["asiento", "2026-06-01", "Tarde", "1010:1:", "3000::1", "-d", ruta]), 1);
+assertEq(cli.ejecutar(["balance", "-d", ruta]), 0);
+
+assertEq(cli.ejecutar(["mayor", "-d", ruta]), 2);
+assertEq(cli.ejecutar(["inventado", "-d", ruta]), 2);
+assertEq(cli.ejecutar(["asiento", "-d", ruta]), 2);
+
+for archivo in [ruta, ruta2, rutaCsv] {
+  if (dir.exists(archivo)) {
+    dir.remove(archivo);
+  }
+}
+print("cli_test: ok");

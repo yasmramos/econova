@@ -1,0 +1,128 @@
+// Terceros: clientes y proveedores.
+//
+// Un tercero es un mapa `{id, nombre, tipo, identificacion, cuenta, email,
+// telefono}`. `cuenta` es la cuenta de control donde se acumula su saldo
+// (cuentas por cobrar para un cliente, cuentas por pagar para un proveedor).
+// Las líneas de asiento que llevan `tercero` forman el mayor auxiliar.
+
+enum TipoTercero { Cliente, Proveedor, Ambos }
+
+fn tipoNombre(tipo: TipoTercero): string {
+  switch (tipo) {
+    case TipoTercero.Cliente: { return "Cliente"; }
+    case TipoTercero.Proveedor: { return "Proveedor"; }
+    case TipoTercero.Ambos: { return "Cliente/Proveedor"; }
+  }
+  return "Desconocido";
+}
+
+fn tipoClave(tipo: TipoTercero): string {
+  switch (tipo) {
+    case TipoTercero.Cliente: { return "cliente"; }
+    case TipoTercero.Proveedor: { return "proveedor"; }
+    case TipoTercero.Ambos: { return "ambos"; }
+  }
+  return "desconocido";
+}
+
+fn tryParseTipo(texto: any): map {
+  if (type(texto) != "string") {
+    return {ok: false, value: nil, error: "tercero: el tipo debe ser un texto"};
+  }
+  let clave = texto.trim().lower();
+  if (clave == "cliente" || clave == "clientes") {
+    return {ok: true, value: TipoTercero.Cliente, error: nil};
+  }
+  if (clave == "proveedor" || clave == "proveedores") {
+    return {ok: true, value: TipoTercero.Proveedor, error: nil};
+  }
+  if (clave == "ambos" || clave == "cliente/proveedor") {
+    return {ok: true, value: TipoTercero.Ambos, error: nil};
+  }
+  return {ok: false, value: nil,
+    error: "tercero: tipo desconocido '" + texto + "' (use cliente, proveedor o ambos)"};
+}
+
+fn parseTipo(texto: string): TipoTercero {
+  let resultado = tryParseTipo(texto);
+  if (!resultado.ok) {
+    panic(resultado.error);
+  }
+  return resultado.value;
+}
+
+fn cuentaPorDefecto(tipo: TipoTercero): string {
+  return tipo == TipoTercero.Proveedor ? "2000" : "1100";
+}
+
+fn crear(id: string, nombre: string, tipo: TipoTercero, identificacion: string, cuenta: string): map {
+  let clave = id.trim();
+  if (len(clave) == 0) {
+    panic("tercero: el id no puede estar vacío");
+  }
+  if (clave.contains(" ")) {
+    panic("tercero: el id no puede contener espacios");
+  }
+  if (len(nombre.trim()) == 0) {
+    panic("tercero: el nombre no puede estar vacío");
+  }
+  let control = len(cuenta.trim()) == 0 ? cuentaPorDefecto(tipo) : cuenta.trim();
+  return {
+    id: clave,
+    nombre: nombre.trim(),
+    tipo: tipo,
+    identificacion: identificacion.trim(),
+    cuenta: control,
+    email: "",
+    telefono: "",
+  };
+}
+
+fn validar(tercero: any): map {
+  if (type(tercero) != "map") {
+    panic("tercero: se esperaba un mapa");
+  }
+  if (type(tercero.id) != "string" || len(tercero.id) == 0) {
+    panic("tercero: el id debe ser un texto no vacío");
+  }
+  if (type(tercero.nombre) != "string" || len(tercero.nombre) == 0) {
+    panic("tercero: el nombre debe ser un texto no vacío");
+  }
+  if (type(tercero.tipo) != "int" || tercero.tipo < 0 || tercero.tipo > 2) {
+    panic("tercero: el tipo debe ser un TipoTercero");
+  }
+  if (type(tercero.cuenta) != "string" || len(tercero.cuenta) == 0) {
+    panic("tercero: la cuenta de control debe ser un texto no vacío");
+  }
+  return tercero;
+}
+
+fn aJson(tercero: map): map {
+  return {
+    id: tercero.id,
+    nombre: tercero.nombre,
+    tipo: tipoClave(tercero.tipo),
+    identificacion: tercero.identificacion,
+    cuenta: tercero.cuenta,
+    email: tercero.email,
+    telefono: tercero.telefono,
+  };
+}
+
+fn desdeJson(datos: any): map {
+  if (type(datos) != "map") {
+    panic("tercero: se esperaba un objeto");
+  }
+  let tercero = crear(datos.id, datos.nombre, parseTipo(datos.tipo),
+  datos.identificacion == nil ? "" : datos.identificacion,
+  datos.cuenta == nil ? "" : datos.cuenta);
+  tercero.email = datos.email == nil ? "" : datos.email;
+  tercero.telefono = datos.telefono == nil ? "" : datos.telefono;
+  return tercero;
+}
+
+fn ordenados(terceros: array): array {
+  let copia = terceros.clone();
+  copia.sort((izquierda: any, derecha: any) => izquierda.id < derecha.id);
+  return copia;
+}

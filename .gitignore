@@ -1,0 +1,8 @@
+datos/*.json
+datos/*.csv
+target/
+build/
+*.oskc
+.openhands/
+
+/econova

@@ -1,0 +1,581 @@
+// El libro: plan de cuentas, terceros, asientos y facturas.
+//
+// Un libro es un mapa `{empresa, cuentas, porCodigo, terceros, porTercero,
+// asientos, facturas, periodos, cierres}`. `registrar` valida un asiento y lo
+// agrega; los informes leen los asientos de vuelta. Ninguna función muta un
+// importe, así que el balance de comprobación es exacto.
+
+import econova.dinero as dinero;
+import econova.cuentas as cuentas;
+import econova.terceros as terceros;
+import econova.asientos as asientos;
+
+fn empresaPorDefecto(nombre: string, idFiscal: string, moneda: string): map {
+  return {
+    nombre: len(nombre.trim()) == 0 ? "Mi Empresa" : nombre.trim(),
+    idFiscal: idFiscal.trim(),
+    moneda: len(moneda.trim()) == 0 ? "$" : moneda.trim(),
+  };
+}
+
+fn _empresaNormalizada(empresa: any): map {
+  if (type(empresa) != "map") {
+    return empresaPorDefecto("Mi Empresa", "", "$");
+  }
+  return empresaPorDefecto(
+  empresa.nombre == nil ? "Mi Empresa" : empresa.nombre,
+  empresa.idFiscal == nil ? "" : empresa.idFiscal,
+  empresa.moneda == nil ? "$" : empresa.moneda);
+}
+
+fn crear(empresa: any, cuentasIniciales: array, tercerosIniciales: array): map {
+  let libro = {
+    empresa: _empresaNormalizada(empresa),
+    cuentas: [],
+    porCodigo: {},
+    terceros: [],
+    porTercero: {},
+    asientos: [],
+    facturas: [],
+    periodos: {},
+    cierres: [],
+  };
+  for cuenta in cuentasIniciales {
+    agregarCuenta(libro, cuenta);
+  }
+  for tercero in tercerosIniciales {
+    agregarTercero(libro, tercero);
+  }
+  return libro;
+}
+
+fn nuevo(empresa: any): map {
+  return crear(empresa, cuentas.planPorDefecto(), []);
+}
+
+fn agregarCuenta(libro: map, cuenta: map): map {
+  cuentas.validar(cuenta);
+  if (libro.porCodigo[cuenta.codigo] != nil) {
+    panic("libro: la cuenta '" + cuenta.codigo + "' ya existe");
+  }
+  libro.cuentas[len(libro.cuentas)] = cuenta;
+  libro.cuentas = cuentas.ordenadas(libro.cuentas);
+  libro.porCodigo[cuenta.codigo] = cuenta;
+  return libro;
+}
+
+fn agregarTercero(libro: map, tercero: map): map {
+  terceros.validar(tercero);
+  if (libro.porTercero[tercero.id] != nil) {
+    panic("libro: el tercero '" + tercero.id + "' ya existe");
+  }
+  let control = libro.porCodigo[tercero.cuenta];
+  if (control == nil) {
+    panic("libro: la cuenta de control '" + tercero.cuenta + "' no existe");
+  }
+  if (!control.imputable) {
+    panic("libro: la cuenta de control '" + tercero.cuenta + "' es agrupadora");
+  }
+  libro.terceros[len(libro.terceros)] = tercero;
+  libro.terceros = terceros.ordenados(libro.terceros);
+  libro.porTercero[tercero.id] = tercero;
+  return libro;
+}
+
+fn cuenta(libro: map, codigo: string): any {
+  let valor = libro.porCodigo[codigo];
+  if (valor == nil) {
+    panic("libro: cuenta desconocida '" + codigo + "'");
+  }
+  return valor;
+}
+
+fn tercero(libro: map, id: string): any {
+  let valor = libro.porTercero[id];
+  if (valor == nil) {
+    panic("libro: tercero desconocido '" + id + "'");
+  }
+  return valor;
+}
+
+fn buscarAsiento(libro: map, id: string): any {
+  for asiento in libro.asientos {
+    if (asiento.id == id) {
+      return asiento;
+    }
+  }
+  return nil;
+}
+
+// Valida y agrega un asiento. Si su id ya existe, agrega un sufijo para que
+// dos asientos idénticos sigan siendo distinguibles.
+fn registrar(libro: map, asiento: map): map {
+  asientos.validar(asiento, libro);
+  var base = asiento.id;
+  if (base == nil || base == "") {
+    base = asientos.idBase(asiento);
+  }
+  var id = base;
+  var sufijo = 2;
+  while (buscarAsiento(libro, id) != nil) {
+    id = base + "-" + str(sufijo);
+    sufijo = sufijo + 1;
+  }
+  asiento.id = id;
+  libro.asientos[len(libro.asientos)] = asiento;
+  return asiento;
+}
+
+fn registrarSimple(libro: map, fecha: string, descripcion: string, referencia: string,
+tipo: string, cuentaDebe: string, cuentaHaber: string, monto: any): map {
+  let asiento = asientos.crear(fecha, descripcion, referencia, tipo, [
+  asientos.lineaDebe(cuentaDebe, monto),
+  asientos.lineaHaber(cuentaHaber, monto),
+  ]);
+  return registrar(libro, asiento);
+}
+
+// Anula un asiento con un contra-asiento y deja el original marcado. El
+// original y su reverso quedan en el diario y se compensan en los saldos.
+fn anularAsiento(libro: map, id: string): map {
+  let original = buscarAsiento(libro, id);
+  if (original == nil) {
+    panic("libro: no existe el asiento '" + id + "'");
+  }
+  if (original.anulado == true) {
+    panic("libro: el asiento '" + id + "' ya está anulado");
+  }
+  let reverso = asientos.crear(original.fecha,
+  "Anulación de asiento " + id + ": " + original.descripcion,
+  id, "anulacion", asientos.lineasInvertidas(original));
+  let registrado = registrar(libro, reverso);
+  original.anulado = true;
+  original.anuladoPor = registrado.id;
+  return registrado;
+}
+
+fn _enRango(fecha: string, desde: string, hasta: string): bool {
+  if (len(desde) > 0 && fecha < desde) {
+    return false;
+  }
+  if (len(hasta) > 0 && fecha > hasta) {
+    return false;
+  }
+  return true;
+}
+
+fn _antesDe(fecha: string, limite: string): bool {
+  return len(limite) > 0 && fecha < limite;
+}
+
+fn _hastaFecha(fecha: string, hasta: string): bool {
+  return len(hasta) == 0 || fecha <= hasta;
+}
+
+// Saldo de una cuenta: debe menos haber. Un activo con 100 en el debe y 20 en
+// el haber tiene `80`; un ingreso con 100 en el haber tiene `-100`, que los
+// informes presentan en positivo.
+fn saldoCuenta(libro: map, codigo: string, hasta: string): any {
+  cuenta(libro, codigo);
+  var total = dinero.cero();
+  for asiento in libro.asientos {
+    if (!_hastaFecha(asiento.fecha, hasta)) {
+      continue;
+    }
+    for item in asiento.lineas {
+      if (item.cuenta == codigo) {
+        total = total.add(item.debe).subtract(item.haber);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn movimientoCuenta(libro: map, codigo: string, desde: string, hasta: string): map {
+  cuenta(libro, codigo);
+  var debe = dinero.cero();
+  var haber = dinero.cero();
+  for asiento in libro.asientos {
+    if (!_enRango(asiento.fecha, desde, hasta)) {
+      continue;
+    }
+    for item in asiento.lineas {
+      if (item.cuenta == codigo) {
+        debe = debe.add(item.debe);
+        haber = haber.add(item.haber);
+      }
+    }
+  }
+  return {debe: debe, haber: haber};
+}
+
+fn saldoInicial(libro: map, codigo: string, desde: string): any {
+  cuenta(libro, codigo);
+  if (len(desde) == 0) {
+    return dinero.cero();
+  }
+  var total = dinero.cero();
+  for asiento in libro.asientos {
+    if (!_antesDe(asiento.fecha, desde)) {
+      continue;
+    }
+    for item in asiento.lineas {
+      if (item.cuenta == codigo) {
+        total = total.add(item.debe).subtract(item.haber);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+// El balance de comprobación: saldo inicial, movimiento del período y saldo
+// final por cuenta, con los totales que deben coincidir.
+fn filasBalance(libro: map, desde: string, hasta: string): map {
+  let filas = [];
+  var totalDebe = dinero.cero();
+  var totalHaber = dinero.cero();
+  var totalInicial = dinero.cero();
+  var totalFinal = dinero.cero();
+  var totalDeudor = dinero.cero();
+  var totalAcreedor = dinero.cero();
+  for valor in libro.cuentas {
+    let inicial = saldoInicial(libro, valor.codigo, desde);
+    let movimiento = movimientoCuenta(libro, valor.codigo, desde, hasta);
+    let final = inicial.add(movimiento.debe).subtract(movimiento.haber).setScale(2, "HALF_UP");
+    if (!dinero.esCero(inicial) || !dinero.esCero(movimiento.debe)
+    || !dinero.esCero(movimiento.haber) || !dinero.esCero(final)) {
+      filas[len(filas)] = {
+        codigo: valor.codigo,
+        nombre: valor.nombre,
+        tipo: valor.tipo,
+        inicial: inicial,
+        debe: movimiento.debe,
+        haber: movimiento.haber,
+        final: final,
+      };
+      totalDebe = totalDebe.add(movimiento.debe);
+      totalHaber = totalHaber.add(movimiento.haber);
+      totalInicial = totalInicial.add(inicial);
+      totalFinal = totalFinal.add(final);
+      if (dinero.esPositivo(final)) {
+        totalDeudor = totalDeudor.add(final);
+      } else if (dinero.esNegativo(final)) {
+        totalAcreedor = totalAcreedor.add(dinero.negar(final));
+      }
+    }
+  }
+  return {
+    filas: filas,
+    totalDebe: totalDebe,
+    totalHaber: totalHaber,
+    totalInicial: totalInicial,
+    totalFinal: totalFinal,
+    totalDeudor: totalDeudor,
+    totalAcreedor: totalAcreedor,
+    cuadra: dinero.iguales(totalDebe, totalHaber)
+    && dinero.iguales(totalDeudor, totalAcreedor),
+  };
+}
+
+fn estadoResultados(libro: map, desde: string, hasta: string): map {
+  let ingresos = [];
+  let gastos = [];
+  var totalIngresos = dinero.cero();
+  var totalGastos = dinero.cero();
+  for valor in libro.cuentas {
+    let movimiento = movimientoCuenta(libro, valor.codigo, desde, hasta);
+    let neto = movimiento.debe.subtract(movimiento.haber).setScale(2, "HALF_UP");
+    if (valor.tipo == cuentas.TipoCuenta.Ingreso) {
+      let importe = dinero.negar(neto);
+      if (!dinero.esCero(importe)) {
+        ingresos[len(ingresos)] = {codigo: valor.codigo, nombre: valor.nombre, importe: importe};
+        totalIngresos = totalIngresos.add(importe);
+      }
+    } else if (valor.tipo == cuentas.TipoCuenta.Gasto) {
+      if (!dinero.esCero(neto)) {
+        gastos[len(gastos)] = {codigo: valor.codigo, nombre: valor.nombre, importe: neto};
+        totalGastos = totalGastos.add(neto);
+      }
+    }
+  }
+  return {
+    ingresos: ingresos,
+    gastos: gastos,
+    totalIngresos: totalIngresos,
+    totalGastos: totalGastos,
+    resultado: totalIngresos.subtract(totalGastos).setScale(2, "HALF_UP"),
+  };
+}
+
+// La situación patrimonial a una fecha. El resultado acumulado de los
+// ejercicios abiertos se presenta como patrimonio; un ejercicio cerrado ya lo
+// transfirió a resultados acumulados y sus cuentas de resultado están en cero.
+fn situacionPatrimonial(libro: map, hasta: string): map {
+  let activo = [];
+  let pasivo = [];
+  let patrimonio = [];
+  var totalActivo = dinero.cero();
+  var totalPasivo = dinero.cero();
+  var totalPatrimonio = dinero.cero();
+  for valor in libro.cuentas {
+    let saldo = saldoCuenta(libro, valor.codigo, hasta);
+    if (valor.tipo == cuentas.TipoCuenta.Activo) {
+      if (!dinero.esCero(saldo)) {
+        activo[len(activo)] = {codigo: valor.codigo, nombre: valor.nombre, importe: saldo};
+        totalActivo = totalActivo.add(saldo);
+      }
+    } else if (valor.tipo == cuentas.TipoCuenta.Pasivo) {
+      let importe = dinero.negar(saldo);
+      if (!dinero.esCero(importe)) {
+        pasivo[len(pasivo)] = {codigo: valor.codigo, nombre: valor.nombre, importe: importe};
+        totalPasivo = totalPasivo.add(importe);
+      }
+    } else if (valor.tipo == cuentas.TipoCuenta.Patrimonio) {
+      let importe = dinero.negar(saldo);
+      if (!dinero.esCero(importe)) {
+        patrimonio[len(patrimonio)] = {codigo: valor.codigo, nombre: valor.nombre, importe: importe};
+        totalPatrimonio = totalPatrimonio.add(importe);
+      }
+    }
+  }
+  let resultado = estadoResultados(libro, "", hasta);
+  let patrimonioConResultado = totalPatrimonio.add(resultado.resultado);
+  let pasivoYPatrimonio = totalPasivo.add(patrimonioConResultado);
+  return {
+    activo: activo,
+    pasivo: pasivo,
+    patrimonio: patrimonio,
+    resultado: resultado.resultado,
+    totalActivo: totalActivo,
+    totalPasivo: totalPasivo,
+    totalPatrimonio: totalPatrimonio,
+    totalPatrimonioConResultado: patrimonioConResultado,
+    totalPasivoYPatrimonio: pasivoYPatrimonio,
+    cuadra: dinero.iguales(totalActivo, pasivoYPatrimonio),
+  };
+}
+
+fn _ordenAsiento(izquierda: any, derecha: any): bool {
+  if (izquierda.fecha != derecha.fecha) {
+    return izquierda.fecha < derecha.fecha;
+  }
+  return izquierda.id < derecha.id;
+}
+
+fn asientosOrdenados(libro: map, desde: string, hasta: string): array {
+  let encontrados = [];
+  for asiento in libro.asientos {
+    if (_enRango(asiento.fecha, desde, hasta)) {
+      encontrados[len(encontrados)] = asiento;
+    }
+  }
+  encontrados.sort(_ordenAsiento);
+  return encontrados;
+}
+
+// Los movimientos de una cuenta, ya ordenados, con el asiento del que salen.
+fn movimientosCuenta(libro: map, codigo: string, desde: string, hasta: string): array {
+  cuenta(libro, codigo);
+  let filas = [];
+  for asiento in asientosOrdenados(libro, desde, hasta) {
+    for item in asiento.lineas {
+      if (item.cuenta == codigo) {
+        filas[len(filas)] = {
+          fecha: asiento.fecha,
+          asiento: asiento.id,
+          descripcion: asiento.descripcion,
+          referencia: asiento.referencia,
+          debe: item.debe,
+          haber: item.haber,
+          tercero: item.tercero,
+          documento: item.documento,
+          anulado: asiento.anulado == true,
+        };
+      }
+    }
+  }
+  return filas;
+}
+
+fn movimientosTercero(libro: map, id: string, desde: string, hasta: string): array {
+  tercero(libro, id);
+  let filas = [];
+  for asiento in asientosOrdenados(libro, desde, hasta) {
+    for item in asiento.lineas {
+      if (item.tercero == id) {
+        filas[len(filas)] = {
+          fecha: asiento.fecha,
+          asiento: asiento.id,
+          descripcion: asiento.descripcion,
+          referencia: asiento.referencia,
+          cuenta: item.cuenta,
+          documento: item.documento,
+          debe: item.debe,
+          haber: item.haber,
+          anulado: asiento.anulado == true,
+        };
+      }
+    }
+  }
+  return filas;
+}
+
+fn saldoTercero(libro: map, id: string, hasta: string): any {
+  tercero(libro, id);
+  var total = dinero.cero();
+  for asiento in libro.asientos {
+    if (!_hastaFecha(asiento.fecha, hasta)) {
+      continue;
+    }
+    for item in asiento.lineas {
+      if (item.tercero == id) {
+        total = total.add(item.debe).subtract(item.haber);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn saldoTerceroAntes(libro: map, id: string, desde: string): any {
+  tercero(libro, id);
+  if (len(desde) == 0) {
+    return dinero.cero();
+  }
+  var total = dinero.cero();
+  for asiento in libro.asientos {
+    if (!_antesDe(asiento.fecha, desde)) {
+      continue;
+    }
+    for item in asiento.lineas {
+      if (item.tercero == id) {
+        total = total.add(item.debe).subtract(item.haber);
+      }
+    }
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn periodoAbierto(libro: map, anio: int): bool {
+  return libro.periodos[str(anio)] != "cerrado";
+}
+
+// Cierra un ejercicio con el asiento de cierre: lleva cada ingreso y gasto a
+// cero y transfiere el resultado a resultados acumulados (3100). Después del
+// cierre, el ejercicio no admite más asientos.
+fn cerrarEjercicio(libro: map, anio: int, fecha: string): map {
+  let clave = str(anio);
+  if (!periodoAbierto(libro, anio)) {
+    panic("cierre: el ejercicio " + clave + " ya está cerrado");
+  }
+  let inicio = clave + "-01-01";
+  let fin = clave + "-12-31";
+  let dia = len(fecha.trim()) == 0 ? fin : asientos.normalizarFecha(fecha);
+  if (dia[0: 4] != clave) {
+    panic("cierre: la fecha del cierre debe pertenecer al ejercicio " + clave);
+  }
+  for asiento in libro.asientos {
+    if (asiento.fecha > dia) {
+      panic("cierre: hay asientos posteriores a la fecha de cierre ("
+      + asiento.fecha + "); cierre al final del ejercicio o anule esos asientos");
+    }
+  }
+  let lineas = [];
+  var debe = dinero.cero();
+  var haber = dinero.cero();
+  for valor in libro.cuentas {
+    if (valor.tipo != cuentas.TipoCuenta.Ingreso && valor.tipo != cuentas.TipoCuenta.Gasto) {
+      continue;
+    }
+    let movimiento = movimientoCuenta(libro, valor.codigo, inicio, fin);
+    let neto = movimiento.debe.subtract(movimiento.haber).setScale(2, "HALF_UP");
+    if (dinero.esCero(neto)) {
+      continue;
+    }
+    if (valor.tipo == cuentas.TipoCuenta.Ingreso) {
+      if (dinero.esNegativo(neto)) {
+        let importe = dinero.negar(neto);
+        lineas[len(lineas)] = asientos.lineaDebe(valor.codigo, importe);
+        debe = debe.add(importe);
+      } else {
+        lineas[len(lineas)] = asientos.lineaHaber(valor.codigo, neto);
+        haber = haber.add(neto);
+      }
+    } else {
+      if (dinero.esPositivo(neto)) {
+        lineas[len(lineas)] = asientos.lineaHaber(valor.codigo, neto);
+        haber = haber.add(neto);
+      } else {
+        let importe = dinero.negar(neto);
+        lineas[len(lineas)] = asientos.lineaDebe(valor.codigo, importe);
+        debe = debe.add(importe);
+      }
+    }
+  }
+  let resultado = estadoResultados(libro, inicio, fin);
+  let diferencia = debe.subtract(haber).setScale(2, "HALF_UP");
+  if (dinero.esPositivo(diferencia)) {
+    lineas[len(lineas)] = asientos.lineaHaber("3100", diferencia);
+    haber = haber.add(diferencia);
+  } else if (dinero.esNegativo(diferencia)) {
+    let importe = dinero.negar(diferencia);
+    lineas[len(lineas)] = asientos.lineaDebe("3100", importe);
+    debe = debe.add(importe);
+  }
+  var asientoId = "";
+  if (len(lineas) > 0) {
+    let cierre = asientos.crear(dia, "Cierre del ejercicio " + clave, clave, "cierre", lineas);
+    let registrado = registrar(libro, cierre);
+    asientoId = registrado.id;
+  }
+  libro.periodos[clave] = "cerrado";
+  libro.cierres[len(libro.cierres)] = {
+    anio: anio,
+    fecha: dia,
+    asiento: asientoId,
+    resultado: resultado.resultado,
+  };
+  return {
+    anio: anio,
+    fecha: dia,
+    asiento: asientoId,
+    resultado: resultado.resultado,
+  };
+}
+
+fn _saldoSiExiste(libro: map, codigo: string, hasta: string): any {
+  if (libro.porCodigo[codigo] == nil) {
+    return dinero.cero();
+  }
+  return saldoCuenta(libro, codigo, hasta);
+}
+
+fn resumen(libro: map, hasta: string): map {
+  let caja = _saldoSiExiste(libro, "1000", hasta);
+  let banco = _saldoSiExiste(libro, "1010", hasta);
+  let clientes = _saldoSiExiste(libro, "1100", hasta);
+  let proveedores = dinero.negar(_saldoSiExiste(libro, "2000", hasta));
+  let ivaCredito = _saldoSiExiste(libro, "1200", hasta);
+  let ivaDebito = dinero.negar(_saldoSiExiste(libro, "2100", hasta));
+  let resultado = estadoResultados(libro, "", hasta);
+  let situacion = situacionPatrimonial(libro, hasta);
+  return {
+    cuentas: len(libro.cuentas),
+    terceros: len(libro.terceros),
+    asientos: len(libro.asientos),
+    facturas: len(libro.facturas),
+    disponible: caja.add(banco).setScale(2, "HALF_UP"),
+    caja: caja,
+    banco: banco,
+    clientes: clientes,
+    proveedores: proveedores,
+    ivaCredito: ivaCredito,
+    ivaDebito: ivaDebito,
+    ivaAPagar: ivaDebito.subtract(ivaCredito).setScale(2, "HALF_UP"),
+    ingresos: resultado.totalIngresos,
+    gastos: resultado.totalGastos,
+    resultado: resultado.resultado,
+    totalActivo: situacion.totalActivo,
+    totalPasivo: situacion.totalPasivo,
+    cuadra: situacion.cuadra,
+  };
+}
