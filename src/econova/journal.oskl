@@ -1,0 +1,252 @@
+import std.datetime;
+import std.hash;
+import econova.money as money;
+
+// Journal entries: the unit posted to the ledger. Each line carries exactly one positive side.
+
+let ENTRY_TYPES = ["manual", "opening", "sale", "purchase", "receipt", "payment", "closing", "reversal"];
+
+fn _normalizeType(entryType: string): string {
+  switch (entryType.trim().lower()) {
+    case "apertura": { return "opening"; }
+    case "venta": { return "sale"; }
+    case "compra": { return "purchase"; }
+    case "cobro": { return "receipt"; }
+    case "pago": { return "payment"; }
+    case "cierre": { return "closing"; }
+    case "anulacion": { return "reversal"; }
+  }
+  return entryType.trim().lower();
+}
+
+fn typeName(entryType: string): string {
+  switch (entryType) {
+    case "opening": { return "apertura"; }
+    case "sale": { return "venta"; }
+    case "purchase": { return "compra"; }
+    case "receipt": { return "cobro"; }
+    case "payment": { return "pago"; }
+    case "closing": { return "cierre"; }
+    case "reversal": { return "anulación"; }
+  }
+  return entryType;
+}
+
+fn isValidDate(text: any): bool {
+  if (type(text) != "string") {
+    return false;
+  }
+  return datetime.tryParse(text).ok;
+}
+
+fn normalizeDate(text: string): string {
+  let result = datetime.tryParse(text);
+  if (!result.ok) {
+    panic("asiento: fecha inválida '" + text + "' (use AAAA-MM-DD)");
+  }
+  return datetime.format(result.value, "%Y-%m-%d");
+}
+
+fn _amount(value: any, label: string): any {
+  if (value == nil) {
+    return money.zero();
+  }
+  if (type(value) == "BigDecimal") {
+    return value.setScale(2, "HALF_UP");
+  }
+  if (type(value) == "string") {
+    return money.parse(value);
+  }
+  panic("asiento: " + label + " debe ser un importe");
+}
+
+fn line(account: string, debit: any, credit: any, party: string, document: string): map {
+  if (len(account.trim()) == 0) {
+    panic("asiento: una línea necesita un código de cuenta");
+  }
+  return {
+    account: account.trim(),
+    debit: _amount(debit, "el debe"),
+    credit: _amount(credit, "el haber"),
+    party: party == nil ? "" : party.trim(),
+    document: document == nil ? "" : document.trim(),
+  };
+}
+
+fn debitLine(account: string, amount: any): map {
+  return line(account, amount, money.zero(), "", "");
+}
+
+fn creditLine(account: string, amount: any): map {
+  return line(account, money.zero(), amount, "", "");
+}
+
+// Builds a journal entry. Validation rejects lines with zero or two positive sides.
+fn create(date: string, description: string, reference: string, entryType: string, lines: array): map {
+  let day = normalizeDate(date);
+  let detail = description.trim();
+  if (len(detail) == 0) {
+    panic("asiento: la descripción no puede estar vacía");
+  }
+  let kind = len(entryType.trim()) == 0 ? "manual" : _normalizeType(entryType);
+  let normalized = [];
+  for item in lines {
+    normalized[len(normalized)] = line(item.account, item.debit, item.credit,
+    item.party == nil ? "" : item.party,
+    item.document == nil ? "" : item.document);
+  }
+  return {
+    id: "",
+    date: day,
+    description: detail,
+    reference: reference == nil ? "" : reference.trim(),
+    type: kind,
+    lines: normalized,
+    voided: false,
+  };
+}
+
+fn totalDebit(entry: map): any {
+  let amounts = [];
+  for item in entry.lines {
+    amounts[len(amounts)] = item.debit;
+  }
+  return money.sum(amounts);
+}
+
+fn totalCredit(entry: map): any {
+  let amounts = [];
+  for item in entry.lines {
+    amounts[len(amounts)] = item.credit;
+  }
+  return money.sum(amounts);
+}
+
+fn balanced(entry: map): bool {
+  return money.equal(totalDebit(entry), totalCredit(entry));
+}
+
+fn validate(entry: any, book: map): map {
+  if (type(entry) != "map") {
+    panic("asiento: se esperaba un mapa");
+  }
+  if (type(entry.date) != "string") {
+    panic("asiento: la fecha debe ser un texto");
+  }
+  normalizeDate(entry.date);
+  if (type(entry.description) != "string" || len(entry.description) == 0) {
+    panic("asiento: la descripción debe ser un texto no vacío");
+  }
+  if (type(entry.type) != "string") {
+    panic("asiento: tipo desconocido '" + str(entry.type) + "'");
+  }
+  entry.type = _normalizeType(entry.type);
+  if (!ENTRY_TYPES.contains(entry.type)) {
+    panic("asiento: tipo desconocido '" + str(entry.type) + "'");
+  }
+  if (type(entry.lines) != "array" || len(entry.lines) < 2) {
+    panic("asiento: un asiento necesita al menos dos líneas");
+  }
+  for item in entry.lines {
+    if (type(item) != "map") {
+      panic("asiento: cada línea debe ser un mapa");
+    }
+    let account = book.byCode[item.account];
+    if (account == nil) {
+      panic("asiento: cuenta desconocida '" + str(item.account) + "'");
+    }
+    if (!account.postable) {
+      panic("asiento: la cuenta '" + item.account + "' es agrupadora y no recibe movimientos");
+    }
+    if (type(item.debit) != "BigDecimal" || type(item.credit) != "BigDecimal") {
+      panic("asiento: cada línea necesita importes");
+    }
+    if (money.isNegative(item.debit) || money.isNegative(item.credit)) {
+      panic("asiento: un importe no puede ser negativo; use el otro lado");
+    }
+    let hasDebit = money.isPositive(item.debit);
+    let hasCredit = money.isPositive(item.credit);
+    if (hasDebit == hasCredit) {
+      panic("asiento: cada línea debe tener exactamente un importe positivo");
+    }
+    if (type(item.party) != "string") {
+      panic("asiento: el tercero debe ser un texto");
+    }
+    if (len(item.party) > 0 && book.byParty[item.party] == nil) {
+      panic("asiento: tercero desconocido '" + item.party + "'");
+    }
+  }
+  if (!balanced(entry)) {
+    panic("asiento: no cuadra (debe " + money.format(totalDebit(entry))
+    + ", haber " + money.format(totalCredit(entry)) + ")");
+  }
+  let year = entry.date[0: 4];
+  if (book.periods[year] == "closed") {
+    panic("asiento: el ejercicio " + year + " está cerrado");
+  }
+  return entry;
+}
+
+// Stable content id; duplicate entries get a numeric suffix when registered.
+fn baseId(entry: map): string {
+  let parts = [entry.date, entry.type, entry.description, entry.reference];
+  for item in entry.lines {
+    parts[len(parts)] = item.account + ":" + money.formatPlain(item.debit) + ":"
+    + money.formatPlain(item.credit) + ":" + item.party + ":" + item.document;
+  }
+  return "A-" + hash.sha256Hex(parts.join("|"))[0: 10];
+}
+
+fn toJson(entry: map): map {
+  let lines = [];
+  for item in entry.lines {
+    lines[len(lines)] = {
+      account: item.account,
+      debit: money.formatPlain(item.debit),
+      credit: money.formatPlain(item.credit),
+      party: item.party,
+      document: item.document,
+    };
+  }
+  return {
+    id: entry.id,
+    date: entry.date,
+    description: entry.description,
+    reference: entry.reference,
+    type: entry.type,
+    lines: lines,
+    voided: entry.voided == true,
+    voidedBy: entry.voidedBy == nil ? "" : entry.voidedBy,
+  };
+}
+
+fn fromJson(data: any): map {
+  if (type(data) != "map") {
+    panic("asiento: se esperaba un objeto");
+  }
+  let lines = [];
+  for item in data.lines {
+    lines[len(lines)] = line(item.account, item.debit, item.credit,
+    item.party == nil ? "" : item.party,
+    item.document == nil ? "" : item.document);
+  }
+  let entry = create(data.date, data.description,
+  data.reference == nil ? "" : data.reference,
+  data.type == nil ? "manual" : data.type, lines);
+  entry.id = data.id == nil ? "" : data.id;
+  entry.voided = data.voided == true;
+  entry.voidedBy = data.voidedBy == nil ? "" : data.voidedBy;
+  return entry;
+}
+
+fn reversedLines(entry: map): array {
+  let lines = [];
+  for item in entry.lines {
+    lines[len(lines)] = line(item.account, item.credit, item.debit, item.party, item.document);
+  }
+  return lines;
+}
+
+fn describe(entry: map): string {
+  return entry.date + "  " + entry.id + "  " + entry.description;
+}

@@ -1,0 +1,526 @@
+// Text reports over the ledger; Output wraps StringWriter and optional color.
+
+import std.io.StringWriter;
+import std.strings;
+import std.terminal;
+import econova.money as money;
+import econova.accounts as accounts;
+import econova.parties as parties;
+import econova.journal as journal;
+import econova.invoices as invoices;
+import econova.ledger as ledger;
+
+const ACCOUNT_WIDTH = 34;
+const AMOUNT_WIDTH = 15;
+const DESCRIPTION_WIDTH = 32;
+
+// Color changes only headings, so redirected reports stay plain text.
+class Output {
+  w: any;
+  color: bool;
+
+  fn init(color: bool): void {
+    self.w = StringWriter();
+    self.color = color;
+  }
+
+  fn title(text: string): void {
+    if (self.color) {
+      self.w.writeln(terminal.style(text, "bold", "cyan"));
+    } else {
+      self.w.writeln(text);
+    }
+    self.w.writeln("");
+  }
+
+  fn subtitle(text: string): void {
+    if (self.color) {
+      self.w.writeln(terminal.style(text, "bold"));
+    } else {
+      self.w.writeln(text);
+    }
+  }
+
+  fn line(text: string): void {
+    self.w.writeln(text);
+  }
+
+  fn blank(): void {
+    self.w.writeln("");
+  }
+
+  fn separator(): void {
+    self.w.writeln("-------------------------------------------------------------------------------");
+  }
+
+  fn toString(): string {
+    return self.w.toString();
+  }
+}
+
+fn _period(from: string, to: string): string {
+  if (len(from) == 0 && len(to) == 0) {
+    return "completo";
+  }
+  if (len(from) == 0) {
+    return "hasta " + to;
+  }
+  if (len(to) == 0) {
+    return "desde " + from;
+  }
+  return from + " a " + to;
+}
+
+fn _header(out: Output, book: map, title: string, from: string, to: string): void {
+  out.title("ECONOVA · SISTEMA CONTABLE");
+  let company = book.company;
+  var taxId = company.name;
+  if (len(company.taxId) > 0) {
+    taxId = taxId + "  ·  " + company.taxId;
+  }
+  out.line(taxId);
+  out.line(title);
+  out.line("Período: " + _period(from, to));
+  out.blank();
+}
+
+fn _name(text: string, width: int): string {
+  return strings.truncate(text, width, "...").padEnd(width);
+}
+
+fn _amount(amount: any): string {
+  return money.format(amount).padStart(AMOUNT_WIDTH);
+}
+
+fn _amountIfAny(amount: any): string {
+  if (money.isZero(amount)) {
+    return "".padStart(AMOUNT_WIDTH);
+  }
+  return _amount(amount);
+}
+
+fn _balance(amount: any): string {
+  if (money.isZero(amount)) {
+    return "0,00".padStart(AMOUNT_WIDTH);
+  }
+  if (money.isNegative(amount)) {
+    return (money.format(money.absolute(amount)) + " A").padStart(AMOUNT_WIDTH);
+  }
+  return (money.format(amount) + " D").padStart(AMOUNT_WIDTH);
+}
+
+fn _yesNo(value: bool): string {
+  return value ? "sí" : "NO";
+}
+
+fn _accountRow(out: Output, code: string, name: string, amount: any): void {
+  out.line(code.padEnd(6) + "  " + _name(name, ACCOUNT_WIDTH) + "  " + _amount(amount));
+}
+
+fn _totalRow(out: Output, label: string, amount: any): void {
+  out.line("".padEnd(6) + "  " + label.padEnd(ACCOUNT_WIDTH) + "  " + _amount(amount));
+}
+
+fn chartOfAccounts(book: map, color: bool): string {
+  let out = Output(color);
+  _header(out, book, "Plan de cuentas", "", "");
+  out.line("Código  Cuenta                              Tipo         Naturaleza   Imputable");
+  out.separator();
+  for account in book.accounts {
+    out.line(account.code.padEnd(6) + "  " + _name(account.name, ACCOUNT_WIDTH) + "  "
+    + accounts.typeName(account.type).padEnd(12) + "  "
+    + accounts.sideName(account.side).padEnd(11) + "  " + (account.postable ? "sí" : "no"));
+  }
+  out.blank();
+  out.line("Cuentas: " + str(len(book.accounts)));
+  return out.toString();
+}
+
+fn trialBalance(book: map, from: string, to: string, color: bool): string {
+  let out = Output(color);
+  let report = ledger.trialBalanceRows(book, from, to);
+  _header(out, book, "Balance de comprobación (sumas y saldos)", from, to);
+  out.line("Código  Cuenta                                Inicial           Debe          Haber          Saldo");
+  out.separator();
+  for row in report.rows {
+    out.line(row.code.padEnd(6) + "  " + _name(row.name, ACCOUNT_WIDTH) + "  "
+    + _balance(row.opening) + "  " + _amountIfAny(row.debit) + "  "
+    + _amountIfAny(row.credit) + "  " + _balance(row.closing));
+  }
+  out.separator();
+  out.line("".padEnd(6) + "  " + "TOTALES".padEnd(ACCOUNT_WIDTH) + "  "
+  + _balance(report.totalOpening) + "  " + _amount(report.totalDebit) + "  "
+  + _amount(report.totalCredit) + "  " + _balance(report.totalClosing));
+  out.blank();
+  out.line("Total debe: " + money.format(report.totalDebit)
+  + "    Total haber: " + money.format(report.totalCredit));
+  out.line("Saldos deudores: " + money.format(report.totalDebtor)
+  + "    Saldos acreedores: " + money.format(report.totalCreditor));
+  out.line("Cuadra: " + _yesNo(report.balanced));
+  return out.toString();
+}
+
+fn incomeStatement(book: map, from: string, to: string, color: bool): string {
+  let out = Output(color);
+  let report = ledger.incomeStatement(book, from, to);
+  _header(out, book, "Estado de resultados", from, to);
+  out.subtitle("Ingresos");
+  for row in report.income {
+    _accountRow(out, row.code, row.name, row.amount);
+  }
+  _totalRow(out, "Total ingresos", report.totalIncome);
+  out.blank();
+  out.subtitle("Gastos");
+  for row in report.expenses {
+    _accountRow(out, row.code, row.name, row.amount);
+  }
+  _totalRow(out, "Total gastos", report.totalExpenses);
+  out.blank();
+  out.separator();
+  _totalRow(out, "Resultado del período", report.result);
+  out.blank();
+  if (money.isPositive(report.totalIncome)) {
+    let margin = money.ratePercentage(report.result, report.totalIncome);
+    out.line("Margen neto: " + money.format(margin) + " %");
+  }
+  var kind = "equilibrio";
+  if (money.isPositive(report.result)) {
+    kind = "ganancia";
+  } else if (money.isNegative(report.result)) {
+    kind = "pérdida";
+  }
+  out.line("Resultado: " + kind);
+  return out.toString();
+}
+
+fn position(book: map, to: string, color: bool): string {
+  let out = Output(color);
+  let report = ledger.balanceSheet(book, to);
+  _header(out, book, "Situación patrimonial", "", to);
+  out.subtitle("Activo");
+  for row in report.assets {
+    _accountRow(out, row.code, row.name, row.amount);
+  }
+  _totalRow(out, "Total activo", report.totalAssets);
+  out.blank();
+  out.subtitle("Pasivo");
+  for row in report.liabilities {
+    _accountRow(out, row.code, row.name, row.amount);
+  }
+  _totalRow(out, "Total pasivo", report.totalLiabilities);
+  out.blank();
+  out.subtitle("Patrimonio");
+  for row in report.equity {
+    _accountRow(out, row.code, row.name, row.amount);
+  }
+  _accountRow(out, "", "Resultado no distribuido", report.result);
+  _totalRow(out, "Total patrimonio", report.totalEquityWithResult);
+  out.separator();
+  _totalRow(out, "Total pasivo + patrimonio", report.totalLiabilitiesAndEquity);
+  out.blank();
+  out.line("Activo = Pasivo + Patrimonio: " + _yesNo(report.balanced));
+  return out.toString();
+}
+
+fn journalReport(book: map, from: string, to: string, color: bool): string {
+  let out = Output(color);
+  _header(out, book, "Libro diario", from, to);
+  for entry in ledger.sortedEntries(book, from, to) {
+    let mark = entry.voided == true ? "[ANULADO] " : "";
+    var reference = "";
+    if (len(entry.reference) > 0) {
+      reference = "  [" + entry.reference + "]";
+    }
+    out.subtitle(mark + entry.date + "  " + entry.id + "  " + entry.description + reference);
+    for item in entry.lines {
+      let account = book.byCode[item.account];
+      let name = account == nil ? "" : account.name;
+      out.line("    " + item.account.padEnd(6) + "  " + _name(name, ACCOUNT_WIDTH) + "  "
+      + _amountIfAny(item.debit) + "  " + _amountIfAny(item.credit));
+    }
+    out.blank();
+  }
+  out.separator();
+  out.line("Asientos: " + str(len(ledger.sortedEntries(book, from, to))));
+  return out.toString();
+}
+
+fn ledgerReport(book: map, code: string, from: string, to: string, color: bool): string {
+  let account = ledger.account(book, code);
+  let out = Output(color);
+  _header(out, book, "Libro mayor · " + account.code + "  " + account.name, from, to);
+  out.line("Tipo: " + accounts.typeName(account.type) + "    Naturaleza: " + accounts.sideName(account.side));
+  out.blank();
+  out.line("Fecha       Asiento         Descripción                        Debe          Haber          Saldo");
+  out.separator();
+  var balance = ledger.openingBalance(book, code, from);
+  out.line("            " + "Saldo inicial".padEnd(47) + "  "
+  + _amountIfAny(money.zero()) + "  " + _amountIfAny(money.zero()) + "  " + _balance(balance));
+  for row in ledger.accountMovements(book, code, from, to) {
+    balance = balance.add(row.debit).subtract(row.credit).setScale(2, "HALF_UP");
+    let mark = row.voided == true ? "* " : "  ";
+    out.line(mark + row.date + "  " + row.entry.padEnd(14) + "  "
+    + _name(row.description, DESCRIPTION_WIDTH) + "  "
+    + _amountIfAny(row.debit) + "  " + _amountIfAny(row.credit) + "  " + _balance(balance));
+  }
+  out.separator();
+  out.line("            " + "Saldo final".padEnd(47) + "  "
+  + "".padStart(AMOUNT_WIDTH) + "  " + "".padStart(AMOUNT_WIDTH) + "  " + _balance(balance));
+  return out.toString();
+}
+
+fn _invoiceRow(out: Output, invoice: map, partyName: string): void {
+  out.line(invoice.date + "  " + invoice.number.padEnd(12) + "  "
+  + _name(partyName, 24) + "  " + _amount(invoice.subtotal) + "  "
+  + _amount(invoice.tax) + "  " + _amount(invoice.total) + "  " + invoices.statusName(invoice.status));
+}
+
+fn _inRange(date: string, from: string, to: string): bool {
+  if (len(from) > 0 && date < from) {
+    return false;
+  }
+  if (len(to) > 0 && date > to) {
+    return false;
+  }
+  return true;
+}
+
+fn vatReport(book: map, from: string, to: string, color: bool): string {
+  let out = Output(color);
+  let report = invoices.vatSummary(book, from, to);
+  _header(out, book, "Resumen de IVA", from, to);
+  out.subtitle("Ventas");
+  out.line("Facturas: " + str(report.sales));
+  out.line("Neto: " + money.format(report.salesNet)
+  + "    IVA: " + money.format(report.salesVat)
+  + "    Total: " + money.format(report.salesTotal));
+  out.blank();
+  out.subtitle("Compras");
+  out.line("Facturas: " + str(report.purchases));
+  out.line("Neto: " + money.format(report.purchasesNet)
+  + "    IVA: " + money.format(report.purchasesVat)
+  + "    Total: " + money.format(report.purchasesTotal));
+  out.blank();
+  out.subtitle("Liquidación");
+  out.line("IVA débito fiscal (contable): " + money.format(report.vatDebitBook));
+  out.line("IVA crédito fiscal (contable): " + money.format(report.vatCreditBook));
+  out.line("Saldo a pagar: " + money.format(report.vatPayable));
+  out.blank();
+  out.subtitle("Detalle de ventas");
+  out.line("Fecha       Número        Tercero                    "
+  + "Neto".padStart(AMOUNT_WIDTH) + "  " + "IVA".padStart(AMOUNT_WIDTH) + "  "
+  + "Total".padStart(AMOUNT_WIDTH) + "  Estado");
+  out.separator();
+  for invoice in invoices.list(book, "sale") {
+    if (!_inRange(invoice.date, from, to) || invoice.voided == true) {
+      continue;
+    }
+    let party = book.byParty[invoice.party];
+    _invoiceRow(out, invoice, party == nil ? invoice.party : party.name);
+  }
+  out.blank();
+  out.subtitle("Detalle de compras");
+  out.line("Fecha       Número        Tercero                    "
+  + "Neto".padStart(AMOUNT_WIDTH) + "  " + "IVA".padStart(AMOUNT_WIDTH) + "  "
+  + "Total".padStart(AMOUNT_WIDTH) + "  Estado");
+  out.separator();
+  for invoice in invoices.list(book, "purchase") {
+    if (!_inRange(invoice.date, from, to) || invoice.voided == true) {
+      continue;
+    }
+    let party = book.byParty[invoice.party];
+    _invoiceRow(out, invoice, party == nil ? invoice.party : party.name);
+  }
+  return out.toString();
+}
+
+fn partyList(book: map, to: string, color: bool): string {
+  let out = Output(color);
+  _header(out, book, "Mayor auxiliar de terceros", "", to);
+  out.line("Id         Nombre                            Tipo               Cuenta          Saldo");
+  out.separator();
+  var debit = money.zero();
+  var credit = money.zero();
+  for party in book.parties {
+    let balance = ledger.partyBalance(book, party.id, to);
+    if (money.isPositive(balance)) {
+      debit = debit.add(balance);
+    } else if (money.isNegative(balance)) {
+      credit = credit.add(money.negate(balance));
+    }
+    out.line(party.id.padEnd(10) + " " + _name(party.name, 32) + "  "
+    + parties.typeName(party.type).padEnd(17) + "  " + party.account.padEnd(6) + "  "
+    + _balance(balance));
+  }
+  out.separator();
+  out.line("Saldos deudores: " + money.format(debit)
+  + "    Saldos acreedores: " + money.format(credit));
+  return out.toString();
+}
+
+fn accountCurrent(book: map, id: string, from: string, to: string, color: bool): string {
+  let party = ledger.party(book, id);
+  let out = Output(color);
+  _header(out, book, "Cuenta corriente · " + party.id + "  " + party.name, from, to);
+  out.line("Tipo: " + parties.typeName(party.type)
+  + "    Identificación: " + (len(party.taxId) == 0 ? "-" : party.taxId)
+  + "    Cuenta de control: " + party.account);
+  out.blank();
+  out.line("Fecha       Asiento         Descripción                        Documento         Debe          Haber          Saldo");
+  out.separator();
+  var balance = ledger.partyBalanceBefore(book, id, from);
+  out.line("            " + "Saldo inicial".padEnd(47) + "  "
+  + "".padEnd(17) + "  " + "".padStart(AMOUNT_WIDTH) + "  " + "".padStart(AMOUNT_WIDTH)
+  + "  " + _balance(balance));
+  for row in ledger.partyMovements(book, id, from, to) {
+    balance = balance.add(row.debit).subtract(row.credit).setScale(2, "HALF_UP");
+    let mark = row.voided == true ? "* " : "  ";
+    out.line(mark + row.date + "  " + row.entry.padEnd(14) + "  "
+    + _name(row.description, DESCRIPTION_WIDTH) + "  " + row.document.padEnd(17) + "  "
+    + _amountIfAny(row.debit) + "  " + _amountIfAny(row.credit) + "  " + _balance(balance));
+  }
+  out.separator();
+  out.line("            " + "Saldo final".padEnd(47) + "  " + "".padEnd(17) + "  "
+  + "".padStart(AMOUNT_WIDTH) + "  " + "".padStart(AMOUNT_WIDTH) + "  " + _balance(balance));
+  return out.toString();
+}
+
+fn summary(book: map, to: string, color: bool): string {
+  let out = Output(color);
+  let report = ledger.summary(book, to);
+  _header(out, book, "Resumen ejecutivo", "", to);
+  out.line("Cuentas: " + str(report.accounts)
+  + "    Terceros: " + str(report.parties)
+  + "    Asientos: " + str(report.entries)
+  + "    Facturas: " + str(report.invoices));
+  out.blank();
+  out.subtitle("Tesorería y capital de trabajo");
+  out.line("Caja: " + money.format(report.cash)
+  + "    Banco: " + money.format(report.bank)
+  + "    Disponible: " + money.format(report.available));
+  out.line("Cuentas por cobrar: " + money.format(report.receivables)
+  + "    Cuentas por pagar: " + money.format(report.payables));
+  out.line("IVA crédito fiscal: " + money.format(report.vatCredit)
+  + "    IVA débito fiscal: " + money.format(report.vatDebit)
+  + "    IVA a pagar: " + money.format(report.vatPayable));
+  out.blank();
+  out.subtitle("Resultado");
+  out.line("Ingresos: " + money.format(report.income)
+  + "    Gastos: " + money.format(report.expenses)
+  + "    Resultado: " + money.format(report.result));
+  out.blank();
+  out.subtitle("Posición patrimonial");
+  out.line("Activo: " + money.format(report.totalAssets)
+  + "    Pasivo: " + money.format(report.totalLiabilities)
+  + "    Cuadra: " + _yesNo(report.balanced));
+  return out.toString();
+}
+
+fn voucher(book: map, id: string, color: bool): string {
+  let entry = ledger.findEntry(book, id);
+  if (entry == nil) {
+    panic("informe: no existe el asiento '" + id + "'");
+  }
+  let out = Output(color);
+  _header(out, book, "Comprobante de asiento", "", "");
+  out.subtitle(entry.date + "  " + entry.id + "  " + entry.description);
+  out.line("Tipo: " + journal.typeName(entry.type)
+  + "    Referencia: " + (len(entry.reference) == 0 ? "-" : entry.reference)
+  + "    Estado: " + (entry.voided == true ? "ANULADO" : "vigente"));
+  out.blank();
+  out.line("Cuenta  Detalle                                 Debe          Haber");
+  out.separator();
+  for item in entry.lines {
+    let account = book.byCode[item.account];
+    let name = account == nil ? "" : account.name;
+    var detail = name;
+    if (len(item.party) > 0) {
+      detail = detail + " · " + item.party;
+    }
+    if (len(item.document) > 0) {
+      detail = detail + " · " + item.document;
+    }
+    out.line(item.account.padEnd(6) + "  " + _name(detail, 38) + "  "
+    + _amountIfAny(item.debit) + "  " + _amountIfAny(item.credit));
+  }
+  out.separator();
+  out.line("".padEnd(6) + "  " + "Totales".padEnd(38) + "  "
+  + _amount(journal.totalDebit(entry)) + "  " + _amount(journal.totalCredit(entry)));
+  out.blank();
+  out.line("Cuadra: " + _yesNo(journal.balanced(entry)));
+  return out.toString();
+}
+
+fn invoiceList(book: map, invoiceType: string, from: string, to: string, color: bool): string {
+  let out = Output(color);
+  let title = len(invoiceType) == 0 ? "Facturas" : "Facturas de " + invoices.typeName(invoiceType);
+  _header(out, book, title, from, to);
+  out.line("Id          Fecha       Número        Tercero                    "
+  + "Neto".padStart(AMOUNT_WIDTH) + "  " + "IVA".padStart(AMOUNT_WIDTH) + "  "
+  + "Total".padStart(AMOUNT_WIDTH) + "  " + "Pendiente".padStart(AMOUNT_WIDTH) + "  Estado");
+  out.separator();
+  for invoice in invoices.list(book, invoiceType) {
+    if (!_inRange(invoice.date, from, to)) {
+      continue;
+    }
+    let party = book.byParty[invoice.party];
+    let name = party == nil ? invoice.party : party.name;
+    out.line(invoice.id.padEnd(12) + "  " + invoice.date + "  " + invoice.number.padEnd(12) + "  "
+    + _name(name, 24) + "  " + _amount(invoice.subtotal) + "  "
+    + _amount(invoice.tax) + "  " + _amount(invoice.total) + "  "
+    + _amount(invoices.pending(invoice)) + "  " + invoices.statusName(invoices.currentStatus(invoice)));
+  }
+  return out.toString();
+}
+
+fn invoiceDetail(book: map, id: string, color: bool): string {
+  let invoice = invoices.find(book, id);
+  if (invoice == nil) {
+    panic("informe: no existe la factura '" + id + "'");
+  }
+  let party = book.byParty[invoice.party];
+  let out = Output(color);
+  _header(out, book, "Factura " + invoice.id, "", "");
+  out.line("Tipo: " + invoices.typeName(invoice.type) + "    Número: " + invoice.number
+  + "    Fecha: " + invoice.date + "    Vencimiento: " + invoice.dueDate);
+  let partyName = party == nil ? invoice.party : party.id + "  " + party.name;
+  out.line("Tercero: " + partyName + "    Estado: " + invoices.statusName(invoices.currentStatus(invoice)));
+  out.line("Asiento: " + (len(invoice.entry) == 0 ? "-" : invoice.entry));
+  if (len(invoice.notes) > 0) {
+    out.line("Observaciones: " + invoice.notes);
+  }
+  out.blank();
+  out.line("Descripción                         Cuenta  Cantidad       Precio          IVA        Importe");
+  out.separator();
+  for item in invoice.lines {
+    out.line(_name(item.description, 34) + "  " + item.account.padEnd(6) + "  "
+    + money.formatQuantity(item.count).padStart(8) + "  "
+    + _amount(item.price) + "  " + _amount(item.tax) + "  " + _amount(item.amount));
+  }
+  out.separator();
+  out.line("".padEnd(34) + "  " + "".padEnd(6) + "  " + "Subtotal".padStart(8) + "  "
+  + "".padStart(AMOUNT_WIDTH) + "  " + "".padStart(AMOUNT_WIDTH) + "  "
+  + _amount(invoice.subtotal));
+  out.line("".padEnd(34) + "  " + "".padEnd(6) + "  " + "IVA".padStart(8) + "  "
+  + "".padStart(AMOUNT_WIDTH) + "  " + "".padStart(AMOUNT_WIDTH) + "  "
+  + _amount(invoice.tax));
+  out.line("".padEnd(34) + "  " + "".padEnd(6) + "  " + "Total".padStart(8) + "  "
+  + "".padStart(AMOUNT_WIDTH) + "  " + "".padStart(AMOUNT_WIDTH) + "  "
+  + _amount(invoice.total));
+  out.blank();
+  out.line("Pagado: " + money.format(invoices.paymentsTotal(invoice))
+  + "    Pendiente: " + money.format(invoices.pending(invoice)));
+  if (len(invoice.payments) > 0) {
+    out.blank();
+    out.subtitle("Pagos");
+    for payment in invoice.payments {
+      out.line(payment.date + "  " + money.format(payment.amount)
+      + "  cuenta " + payment.account + "  asiento " + payment.entry);
+    }
+  }
+  if (invoice.voided == true) {
+    out.blank();
+    out.line("ANULADA por el asiento " + invoice.voidedBy);
+  }
+  return out.toString();
+}

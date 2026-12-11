@@ -1,0 +1,100 @@
+import econova.money as money;
+import econova.parties as parties;
+import econova.invoices as invoices;
+import econova.ledger as ledger;
+
+let book = ledger.newBook(ledger.defaultCompany("Facturas Test", "30-2", "$"));
+ledger.addParty(book,
+parties.create("CLI1", "Cliente Uno", parties.PartyType.Customer, "", "1100"));
+ledger.addParty(book,
+parties.create("PROV1", "Proveedor Uno", parties.PartyType.Supplier, "", "2000"));
+
+let sale = invoices.create("venta", "0001-2026", "CLI1", "2026-01-05", "",
+[invoices.line("Servicio", "4100", "2", "1500.00", "21")], "");
+assertEq(money.format(sale.subtotal), "3.000,00");
+assertEq(money.format(sale.tax), "630,00");
+assertEq(money.format(sale.total), "3.630,00");
+assertEq(sale.dueDate, "2026-02-04");
+
+invoices.register(book, sale);
+assertEq(sale.entry.startsWith("A-"), true);
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "3.630,00");
+assertEq(money.format(ledger.accountBalance(book, "4100", "")), "-3.000,00");
+assertEq(money.format(ledger.accountBalance(book, "2100", "")), "-630,00");
+assertEq(invoices.currentStatus(sale), "pending");
+assertEq(money.format(invoices.pending(sale)), "3.630,00");
+
+assertEq(pcall(() => invoices.collect(book, "V-0001-2026", "1010", "2026-01-01", "1.00")).ok, false);
+assertEq(pcall(() => invoices.create("venta", "X-2", "CLI1", "2026-01-05", "2026-01-04",
+[invoices.line("Servicio", "4100", "1", "10.00", "21")], "")).ok, false);
+invoices.collect(book, "V-0001-2026", "1010", "2026-01-10", "1000.00");
+assertEq(money.format(invoices.pending(sale)), "2.630,00");
+assertEq(invoices.currentStatus(sale), "pending");
+assertEq(money.format(ledger.accountBalance(book, "1010", "")), "1.000,00");
+
+invoices.collect(book, "V-0001-2026", "1010", "2026-01-11", "2630.00");
+assertEq(money.format(invoices.pending(sale)), "0,00");
+assertEq(invoices.currentStatus(sale), "paid");
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "0,00");
+assertEq(money.format(ledger.accountBalance(book, "1010", "")), "3.630,00");
+assertEq(pcall(() => invoices.collect(book, "V-0001-2026", "1010", "2026-01-12", "")).ok, false);
+assertEq(pcall(() => invoices.collect(book, "V-0001-2026", "1010", "2026-01-12", "1.00")).ok, false);
+
+let purchase = invoices.create("compra", "0001-2026", "PROV1", "2026-01-06", "",
+[invoices.line("Mercadería", "1300", "1", "1000.00", "21")], "");
+invoices.register(book, purchase);
+assertEq(money.format(ledger.accountBalance(book, "1300", "")), "1.000,00");
+assertEq(money.format(ledger.accountBalance(book, "1200", "")), "210,00");
+assertEq(money.format(ledger.accountBalance(book, "2000", "")), "-1.210,00");
+invoices.pay(book, "C-0001-2026", "1010", "2026-01-08", "");
+assertEq(money.format(ledger.accountBalance(book, "2000", "")), "0,00");
+assertEq(money.format(ledger.accountBalance(book, "1010", "")), "2.420,00");
+
+let vatReport = invoices.vatSummary(book, "", "");
+assertEq(vatReport.sales, 1);
+assertEq(vatReport.purchases, 1);
+assertEq(money.format(vatReport.salesNet), "3.000,00");
+assertEq(money.format(vatReport.salesVat), "630,00");
+assertEq(money.format(vatReport.purchasesNet), "1.000,00");
+assertEq(money.format(vatReport.purchasesVat), "210,00");
+assertEq(money.format(vatReport.vatDebitBook), "630,00");
+assertEq(money.format(vatReport.vatCreditBook), "210,00");
+assertEq(money.format(vatReport.vatPayable), "420,00");
+
+let bad = invoices.create("venta", "X-1", "CLI1", "2026-01-07", "",
+[invoices.line("Mala", "1300", "1", "10.00", "21")], "");
+assertEq(pcall(() => invoices.register(book, bad)).ok, false);
+assertEq(pcall(() => invoices.register(book, sale)).ok, false);
+
+let voidable = invoices.create("venta", "0002-2026", "CLI1", "2026-01-09", "",
+[invoices.line("Servicio", "4100", "1", "1000.00", "21")], "");
+invoices.register(book, voidable);
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "1.210,00");
+invoices.voidInvoice(book, "V-0002-2026", "2026-01-09");
+assertEq(voidable.voided, true);
+assertEq(invoices.currentStatus(voidable), "voided");
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "0,00");
+assertEq(money.format(ledger.accountBalance(book, "4100", "")), "-3.000,00");
+assertEq(pcall(() => invoices.voidInvoice(book, "V-0001-2026", "")).ok, false);
+
+let partial = invoices.create("venta", "0003-2026", "CLI1", "2026-01-15", "",
+[invoices.line("Servicio", "4100", "1", "1000.00", "21")], "");
+invoices.register(book, partial);
+invoices.collect(book, "V-0003-2026", "1000", "2026-01-16", "500.00");
+assertEq(money.format(invoices.pending(partial)), "710,00");
+assertEq(invoices.currentStatus(partial), "pending");
+invoices.collect(book, "V-0003-2026", "1000", "2026-01-17", "");
+assertEq(invoices.currentStatus(partial), "paid");
+assertEq(len(invoices.list(book, "venta")), 3);
+assertEq(len(invoices.list(book, "")), 4);
+assertEq(invoices.find(book, "V-0003-2026").id, "V-0003-2026");
+
+ledger.addParty(book,
+parties.create("AMB1", "Dual", parties.PartyType.Both, "", ""));
+let dual = invoices.create("compra", "0002-2026", "AMB1", "2026-01-20", "",
+[invoices.line("Insumo", "1300", "1", "100.00", "21")], "");
+invoices.register(book, dual);
+assertEq(money.format(ledger.accountBalance(book, "2000", "")), "-121,00");
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "0,00");
+
+print("invoices_test: ok");

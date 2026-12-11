@@ -1,0 +1,36 @@
+import econova.accounts as accounts;
+
+let chart = accounts.defaultChart();
+assertEq(len(chart), 29);
+
+let index = accounts.byCode(chart);
+assertEq(index["1000"].name, "Caja");
+assertEq(index["1000"].type, accounts.AccountType.Asset);
+assertEq(index["1000"].side, "debit");
+assertEq(index["1000"].postable, true);
+assertEq(index["1590"].side, "credit");
+assertEq(index["2100"].type, accounts.AccountType.Liability);
+assertEq(index["3100"].type, accounts.AccountType.Equity);
+assertEq(index["4100"].type, accounts.AccountType.Income);
+assertEq(index["5100"].type, accounts.AccountType.Expense);
+
+assertEq(accounts.typeName(accounts.AccountType.Income), "Ingreso");
+assertEq(accounts.typeKey(accounts.AccountType.Equity), "equity");
+assertEq(accounts.isDebitSide(accounts.AccountType.Expense), true);
+assertEq(accounts.isDebitSide(accounts.AccountType.Liability), false);
+
+assertEq(accounts.tryParseType("Activo").value, accounts.AccountType.Asset);
+assertEq(accounts.tryParseType("ingresos").value, accounts.AccountType.Income);
+assertEq(accounts.tryParseType("otro").ok, false);
+
+let sorted = accounts.sorted([
+accounts.create("2000", "B", accounts.AccountType.Liability, true),
+accounts.create("1000", "A", accounts.AccountType.Asset, true),
+]);
+assertEq(sorted[0].code, "1000");
+
+assertEq(pcall(() => accounts.create("10A", "Mala", accounts.AccountType.Asset, true)).ok, false);
+assertEq(pcall(() => accounts.create("1000", " ", accounts.AccountType.Asset, true)).ok, false);
+assertEq(pcall(() => accounts.byCode([index["1000"], index["1000"]])).ok, false);
+
+print("accounts_test: ok");

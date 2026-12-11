@@ -1,0 +1,84 @@
+import { exists, readText } from std.fs;
+import std.fs.dir as dir;
+import econova.money as money;
+import econova.parties as parties;
+import econova.ledger as ledger;
+import econova.persistence as persistence;
+import econova.demo as demo;
+
+let path = "/tmp/econova-persistencia-test.json";
+let csvPath = "/tmp/econova-persistencia-test.csv";
+if (dir.exists(path)) {
+  dir.remove(path);
+}
+if (dir.exists(csvPath)) {
+  dir.remove(csvPath);
+}
+
+let book = demo.book();
+let before = ledger.trialBalanceRows(book, "", "");
+persistence.save(book, path);
+assertEq(exists(path), true);
+
+let loaded = persistence.load(path);
+assertEq(len(loaded.accounts), len(book.accounts));
+assertEq(loaded.byCode["1590"].side, "credit");
+assertEq(len(loaded.parties), len(book.parties));
+assertEq(len(loaded.entries), len(book.entries));
+assertEq(len(loaded.invoices), len(book.invoices));
+assertEq(loaded.company.name, "Estudio Nova S.A.");
+assertEq(loaded.entries[0].id, book.entries[0].id);
+assertEq(loaded.entries[len(loaded.entries) - 1].id,
+book.entries[len(book.entries) - 1].id);
+let after = ledger.trialBalanceRows(loaded, "", "");
+assertEq(money.format(after.totalDebit), money.format(before.totalDebit));
+assertEq(money.format(after.totalDebtor), money.format(before.totalDebtor));
+assertEq(money.format(after.totalCredit), money.format(before.totalCredit));
+assertEq(after.balanced, true);
+
+let invoice = loaded.invoices[0];
+assertEq(invoice.id, book.invoices[0].id);
+assertEq(invoice.status, book.invoices[0].status);
+assertEq(money.format(invoice.total), money.format(book.invoices[0].total));
+assertEq(len(invoice.payments), len(book.invoices[0].payments));
+
+persistence.saveCsv(book, csvPath);
+assertEq(exists(csvPath), true);
+
+let imported = ledger.newBook(ledger.defaultCompany("Importado", "", "$"));
+ledger.addParty(imported,
+parties.create("CLI001", "Andes SRL", parties.PartyType.Customer, "", "1100"));
+ledger.addParty(imported,
+parties.create("CLI002", "Consumidor final", parties.PartyType.Customer, "", "1100"));
+ledger.addParty(imported,
+parties.create("PROV001", "Insumos del Sur SRL", parties.PartyType.Supplier, "", "2000"));
+let count = persistence.importCsv(imported, readText(csvPath));
+assertEq(count, len(book.entries));
+assertEq(len(imported.entries), len(book.entries));
+let reimported = ledger.trialBalanceRows(imported, "", "");
+assertEq(money.format(reimported.totalDebit), money.format(before.totalDebit));
+assertEq(money.format(reimported.totalCredit), money.format(before.totalCredit));
+assertEq(reimported.balanced, true);
+
+let voidable = demo.book();
+let first = voidable.entries[0];
+ledger.voidEntry(voidable, first.id);
+persistence.save(voidable, path);
+let withVoided = persistence.load(path);
+assertEq(withVoided.entries[0].voided, true);
+assertEq(withVoided.entries[0].voidedBy != "", true);
+assertEq(len(withVoided.entries), len(voidable.entries));
+
+let closedBook = demo.book();
+let closing = ledger.closeYear(closedBook, 2026, "");
+persistence.save(closedBook, path);
+let withClosing = persistence.load(path);
+assertEq(withClosing.periods["2026"], "closed");
+assertEq(len(withClosing.closings), 1);
+assertEq(money.format(withClosing.closings[0].result), money.format(closing.result));
+assertEq(money.format(ledger.accountBalance(withClosing, "3100", "")), "-27.300,00");
+assertEq(ledger.balanceSheet(withClosing, "").balanced, true);
+
+dir.remove(path);
+dir.remove(csvPath);
+print("persistence_test: ok");

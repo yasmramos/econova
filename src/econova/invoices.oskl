@@ -1,0 +1,596 @@
+import std.datetime;
+import econova.money as money;
+import econova.accounts as accounts;
+import econova.journal as journal;
+import econova.ledger as ledger;
+
+// Sales and purchase invoices with VAT, partial payments and reversals.
+
+const VAT_CREDIT_ACCOUNT = "1200";
+const VAT_DEBIT_ACCOUNT = "2100";
+
+fn _amount(value: any, label: string): any {
+  if (value == nil) {
+    return money.zero();
+  }
+  if (type(value) == "BigDecimal") {
+    return value.setScale(2, "HALF_UP");
+  }
+  if (type(value) == "string") {
+    return money.parse(value);
+  }
+  panic("factura: " + label + " debe ser un importe");
+}
+
+fn _quantity(value: any): any {
+  if (value == nil) {
+    return money.parseQuantity("1");
+  }
+  if (type(value) == "BigDecimal") {
+    return value.setScale(3, "HALF_UP");
+  }
+  return money.parseQuantity(str(value));
+}
+
+fn _rate(value: any): any {
+  if (value == nil || value == "") {
+    return money.parseRate("21");
+  }
+  if (type(value) == "BigDecimal") {
+    return value.setScale(2, "HALF_UP");
+  }
+  return money.parseRate(str(value));
+}
+
+fn line(description: string, account: string, count: any, price: any, rate: any): map {
+  let detail = description.trim();
+  if (len(detail) == 0) {
+    panic("factura: cada línea necesita una descripción");
+  }
+  if (len(account.trim()) == 0) {
+    panic("factura: cada línea necesita una cuenta");
+  }
+  let qty = _quantity(count);
+  let unitPrice = _amount(price, "el precio unitario");
+  let vatRate = _rate(rate);
+  if (!money.isPositive(qty)) {
+    panic("factura: la cantidad debe ser mayor que cero");
+  }
+  if (money.isNegative(unitPrice)) {
+    panic("factura: el precio unitario no puede ser negativo");
+  }
+  if (money.isNegative(vatRate)) {
+    panic("factura: la tasa de IVA no puede ser negativa");
+  }
+  let amount = money.multiply(qty, unitPrice);
+  return {
+    description: detail,
+    account: account.trim(),
+    count: qty,
+    price: unitPrice,
+    rate: vatRate,
+    amount: amount,
+    tax: money.percentage(amount, vatRate),
+  };
+}
+
+fn _normalizeType(invoiceType: string): string {
+  let key = invoiceType.trim().lower();
+  if (key == "venta") {
+    return "sale";
+  }
+  if (key == "compra") {
+    return "purchase";
+  }
+  return key;
+}
+
+fn typeName(invoiceType: string): string {
+  return _normalizeType(invoiceType) == "sale" ? "venta" : "compra";
+}
+
+fn statusName(status: string): string {
+  switch (status) {
+    case "pending": { return "pendiente"; }
+    case "paid": { return "pagada"; }
+    case "voided": { return "anulada"; }
+  }
+  return status;
+}
+
+fn _compatible(invoiceType: string, partyType: int): bool {
+  if (invoiceType == "sale") {
+    return partyType == 0 || partyType == 2;
+  }
+  return partyType == 1 || partyType == 2;
+}
+
+fn create(invoiceType: string, number: string, partyId: string, date: string,
+dueDate: string, lines: array, notes: string): map {
+  let kind = _normalizeType(invoiceType);
+  if (kind != "sale" && kind != "purchase") {
+    panic("factura: el tipo debe ser venta o compra");
+  }
+  let invoiceNumber = number.trim();
+  if (len(invoiceNumber) == 0) {
+    panic("factura: el número no puede estar vacío");
+  }
+  let day = journal.normalizeDate(date);
+  var due = "";
+  if (len(dueDate.trim()) == 0) {
+    let base = datetime.tryParse(day);
+    due = datetime.format(datetime.addDays(base.value, 30), "%Y-%m-%d");
+  } else {
+    due = journal.normalizeDate(dueDate);
+  }
+  if (due < day) {
+    panic("factura: el vencimiento no puede ser anterior a la fecha");
+  }
+  let normalized = [];
+  var subtotal = money.zero();
+  var tax = money.zero();
+  for item in lines {
+    let value = line(item.description, item.account, item.count, item.price, item.rate);
+    normalized[len(normalized)] = value;
+    subtotal = subtotal.add(value.amount);
+    tax = tax.add(value.tax);
+  }
+  if (len(normalized) == 0) {
+    panic("factura: una factura necesita al menos una línea");
+  }
+  let total = subtotal.add(tax).setScale(2, "HALF_UP");
+  if (!money.isPositive(total)) {
+    panic("factura: el total debe ser mayor que cero");
+  }
+  return {
+    id: (kind == "sale" ? "V-" : "C-") + invoiceNumber,
+    type: kind,
+    number: invoiceNumber,
+    date: day,
+    dueDate: due,
+    party: partyId.trim(),
+    lines: normalized,
+    subtotal: subtotal,
+    tax: tax,
+    total: total,
+    status: "pending",
+    payments: [],
+    entry: "",
+    voided: false,
+    notes: notes.trim(),
+  };
+}
+
+fn paymentsTotal(invoice: map): any {
+  var total = money.zero();
+  for payment in invoice.payments {
+    total = total.add(_amount(payment.amount, "el pago"));
+  }
+  return total.setScale(2, "HALF_UP");
+}
+
+fn pending(invoice: map): any {
+  return invoice.total.subtract(paymentsTotal(invoice)).setScale(2, "HALF_UP");
+}
+
+fn currentStatus(invoice: map): string {
+  if (invoice.voided == true) {
+    return "voided";
+  }
+  if (money.isZero(pending(invoice))) {
+    return "paid";
+  }
+  return "pending";
+}
+
+fn _recalculate(invoice: map): map {
+  var subtotal = money.zero();
+  var tax = money.zero();
+  for item in invoice.lines {
+    subtotal = subtotal.add(item.amount);
+    tax = tax.add(item.tax);
+  }
+  if (!money.equal(subtotal, invoice.subtotal)) {
+    panic("factura: el subtotal no coincide con sus líneas");
+  }
+  if (!money.equal(tax, invoice.tax)) {
+    panic("factura: el IVA no coincide con sus líneas");
+  }
+  if (!money.equal(subtotal.add(tax).setScale(2, "HALF_UP"), invoice.total)) {
+    panic("factura: el total no coincide con sus líneas");
+  }
+  return invoice;
+}
+
+fn validate(book: map, invoice: any): map {
+  if (type(invoice) != "map") {
+    panic("factura: se esperaba un mapa");
+  }
+  if (type(invoice.type) != "string") {
+    panic("factura: el tipo debe ser venta o compra");
+  }
+  invoice.type = _normalizeType(invoice.type);
+  if (invoice.type != "sale" && invoice.type != "purchase") {
+    panic("factura: el tipo debe ser venta o compra");
+  }
+  if (type(invoice.number) != "string" || len(invoice.number) == 0) {
+    panic("factura: el número debe ser un texto no vacío");
+  }
+  if (type(invoice.date) != "string") {
+    panic("factura: la fecha debe ser un texto");
+  }
+  journal.normalizeDate(invoice.date);
+  journal.normalizeDate(invoice.dueDate);
+  if (invoice.dueDate < invoice.date) {
+    panic("factura: el vencimiento no puede ser anterior a la fecha");
+  }
+  let party = book.byParty[invoice.party];
+  if (party == nil) {
+    panic("factura: tercero desconocido '" + str(invoice.party) + "'");
+  }
+  if (!_compatible(invoice.type, party.type)) {
+    panic("factura: el tercero '" + party.id + "' no es compatible con una factura de "
+    + invoice.type);
+  }
+  if (type(invoice.lines) != "array" || len(invoice.lines) == 0) {
+    panic("factura: una factura necesita al menos una línea");
+  }
+  for item in invoice.lines {
+    if (type(item) != "map") {
+      panic("factura: cada línea debe ser un mapa");
+    }
+    let account = book.byCode[item.account];
+    if (account == nil) {
+      panic("factura: cuenta desconocida '" + str(item.account) + "'");
+    }
+    if (!account.postable) {
+      panic("factura: la cuenta '" + item.account + "' es agrupadora");
+    }
+    if (invoice.type == "sale" && account.type != accounts.AccountType.Income) {
+      panic("factura: la cuenta '" + item.account + "' de una venta debe ser de ingreso");
+    }
+    if (invoice.type == "purchase" && account.type != accounts.AccountType.Expense
+    && account.type != accounts.AccountType.Asset) {
+      panic("factura: la cuenta '" + item.account
+      + "' de una compra debe ser de gasto o de activo");
+    }
+    if (type(item.count) != "BigDecimal" || !money.isPositive(item.count)) {
+      panic("factura: la cantidad debe ser mayor que cero");
+    }
+    if (type(item.price) != "BigDecimal" || money.isNegative(item.price)) {
+      panic("factura: el precio unitario no puede ser negativo");
+    }
+    if (type(item.rate) != "BigDecimal" || money.isNegative(item.rate)) {
+      panic("factura: la tasa de IVA no puede ser negativa");
+    }
+    if (type(item.amount) != "BigDecimal" || !money.isPositive(item.amount)) {
+      panic("factura: el importe de cada línea debe ser mayor que cero");
+    }
+    if (type(item.tax) != "BigDecimal" || money.isNegative(item.tax)) {
+      panic("factura: el IVA de cada línea no puede ser negativo");
+    }
+  }
+  _recalculate(invoice);
+  if (book.periods[invoice.date[0: 4]] == "closed") {
+    panic("factura: el ejercicio " + invoice.date[0: 4] + " está cerrado");
+  }
+  return invoice;
+}
+
+fn _controlAccount(book: map, party: map, invoiceType: string): string {
+  if (party.type == 2) {
+    let code = invoiceType == "purchase" ? "2000" : "1100";
+    if (book.byCode[code] != nil) {
+      return code;
+    }
+  }
+  return party.account;
+}
+
+// A sale debits receivables and credits income plus VAT; a purchase debits
+// expense or inventory plus VAT and credits payables.
+fn _entryForInvoice(book: map, invoice: map): map {
+  let party = book.byParty[invoice.party];
+  let control = _controlAccount(book, party, invoice.type);
+  let lines = [];
+  if (invoice.type == "sale") {
+    lines[len(lines)] = journal.line(control, invoice.total, money.zero(),
+    party.id, invoice.number);
+    for item in invoice.lines {
+      lines[len(lines)] = journal.creditLine(item.account, item.amount);
+    }
+    if (money.isPositive(invoice.tax)) {
+      if (book.byCode[VAT_DEBIT_ACCOUNT] == nil) {
+        panic("factura: falta la cuenta de IVA débito fiscal (" + VAT_DEBIT_ACCOUNT + ")");
+      }
+      lines[len(lines)] = journal.creditLine(VAT_DEBIT_ACCOUNT, invoice.tax);
+    }
+  } else {
+    for item in invoice.lines {
+      lines[len(lines)] = journal.debitLine(item.account, item.amount);
+    }
+    if (money.isPositive(invoice.tax)) {
+      if (book.byCode[VAT_CREDIT_ACCOUNT] == nil) {
+        panic("factura: falta la cuenta de IVA crédito fiscal (" + VAT_CREDIT_ACCOUNT + ")");
+      }
+      lines[len(lines)] = journal.debitLine(VAT_CREDIT_ACCOUNT, invoice.tax);
+    }
+    lines[len(lines)] = journal.line(control, money.zero(), invoice.total,
+    party.id, invoice.number);
+  }
+  let description = "Factura de " + typeName(invoice.type) + " " + invoice.number + " - " + party.name;
+  return journal.create(invoice.date, description, invoice.number, invoice.type, lines);
+}
+
+fn register(book: map, invoice: map): map {
+  validate(book, invoice);
+  if (find(book, invoice.id) != nil) {
+    panic("factura: ya existe la factura '" + invoice.id + "'");
+  }
+  let entry = _entryForInvoice(book, invoice);
+  let registered = ledger.register(book, entry);
+  invoice.entry = registered.id;
+  invoice.status = currentStatus(invoice);
+  book.invoices[len(book.invoices)] = invoice;
+  return invoice;
+}
+
+fn find(book: map, id: string): any {
+  for invoice in book.invoices {
+    if (invoice.id == id) {
+      return invoice;
+    }
+  }
+  return nil;
+}
+
+fn _invoiceOrder(left: any, right: any): bool {
+  if (left.date != right.date) {
+    return left.date < right.date;
+  }
+  return left.id < right.id;
+}
+
+fn list(book: map, invoiceType: string): array {
+  let found = [];
+  let wanted = len(invoiceType) == 0 ? "" : _normalizeType(invoiceType);
+  for invoice in book.invoices {
+    if (len(wanted) == 0 || invoice.type == wanted) {
+      found[len(found)] = invoice;
+    }
+  }
+  found.sort(_invoiceOrder);
+  return found;
+}
+
+// Payments may be partial; the invoice status is recomputed from the balance.
+fn _registerPayment(book: map, invoice: map, accountCode: string, date: string,
+amount: any, isCollection: bool): map {
+  if (invoice.voided == true) {
+    panic("factura: la factura '" + invoice.id + "' está anulada");
+  }
+  let balance = pending(invoice);
+  if (money.isZero(balance)) {
+    panic("factura: la factura '" + invoice.id + "' ya está pagada");
+  }
+  let amount = amount == nil || amount == "" ? balance : _amount(amount, "el importe del pago");
+  if (!money.isPositive(amount)) {
+    panic("factura: el importe del pago debe ser mayor que cero");
+  }
+  if (money.compare(amount, balance) > 0) {
+    panic("factura: el pago (" + money.format(amount) + ") supera el saldo pendiente ("
+    + money.format(balance) + ")");
+  }
+  let account = book.byCode[accountCode];
+  if (account == nil) {
+    panic("factura: cuenta de tesorería desconocida '" + accountCode + "'");
+  }
+  if (!account.postable) {
+    panic("factura: la cuenta '" + accountCode + "' es agrupadora");
+  }
+  let party = book.byParty[invoice.party];
+  let control = _controlAccount(book, party, invoice.type);
+  let day = journal.normalizeDate(date);
+  if (day < invoice.date) {
+    panic("factura: el pago no puede ser anterior a la fecha de la factura");
+  }
+  let lines = [];
+  if (isCollection) {
+    lines[len(lines)] = journal.debitLine(accountCode, amount);
+    lines[len(lines)] = journal.line(control, money.zero(), amount,
+    party.id, invoice.number);
+  } else {
+    lines[len(lines)] = journal.line(control, amount, money.zero(),
+    party.id, invoice.number);
+    lines[len(lines)] = journal.creditLine(accountCode, amount);
+  }
+  let action = isCollection ? "Cobro" : "Pago";
+  let entry = journal.create(day, action + " factura " + invoice.number + " - "
+  + party.name, invoice.number, isCollection ? "receipt" : "payment", lines);
+  let registered = ledger.register(book, entry);
+  invoice.payments[len(invoice.payments)] = {
+    date: day,
+    amount: amount,
+    account: accountCode,
+    entry: registered.id,
+  };
+  invoice.status = currentStatus(invoice);
+  return registered;
+}
+
+fn collect(book: map, id: string, accountCode: string, date: string, amount: any): map {
+  let invoice = find(book, id);
+  if (invoice == nil) {
+    panic("factura: no existe la factura '" + id + "'");
+  }
+  if (invoice.type != "sale") {
+    panic("factura: '" + id + "' no es una factura de venta");
+  }
+  return _registerPayment(book, invoice, accountCode, date, amount, true);
+}
+
+fn pay(book: map, id: string, accountCode: string, date: string, amount: any): map {
+  let invoice = find(book, id);
+  if (invoice == nil) {
+    panic("factura: no existe la factura '" + id + "'");
+  }
+  if (invoice.type != "purchase") {
+    panic("factura: '" + id + "' no es una factura de compra");
+  }
+  return _registerPayment(book, invoice, accountCode, date, amount, false);
+}
+
+fn voidInvoice(book: map, id: string, date: string): map {
+  let invoice = find(book, id);
+  if (invoice == nil) {
+    panic("factura: no existe la factura '" + id + "'");
+  }
+  if (invoice.voided == true) {
+    panic("factura: la factura '" + id + "' ya está anulada");
+  }
+  if (money.isPositive(paymentsTotal(invoice))) {
+    panic("factura: no se puede anular '" + id + "' porque tiene pagos registrados");
+  }
+  let day = len(date.trim()) == 0 ? invoice.date : journal.normalizeDate(date);
+  let reversal = ledger.voidEntry(book, invoice.entry);
+  invoice.voided = true;
+  invoice.status = "voided";
+  invoice.voidedBy = reversal.id;
+  invoice.voidedDate = day;
+  return invoice;
+}
+
+fn toJson(invoice: map): map {
+  let lines = [];
+  for item in invoice.lines {
+    lines[len(lines)] = {
+      description: item.description,
+      account: item.account,
+      count: money.formatQuantity(item.count),
+      price: money.formatPlain(item.price),
+      rate: money.formatPlain(item.rate),
+      amount: money.formatPlain(item.amount),
+      tax: money.formatPlain(item.tax),
+    };
+  }
+  let payments = [];
+  for payment in invoice.payments {
+    payments[len(payments)] = {
+      date: payment.date,
+      amount: money.formatPlain(payment.amount),
+      account: payment.account,
+      entry: payment.entry,
+    };
+  }
+  return {
+    id: invoice.id,
+    type: invoice.type,
+    number: invoice.number,
+    date: invoice.date,
+    dueDate: invoice.dueDate,
+    party: invoice.party,
+    lines: lines,
+    subtotal: money.formatPlain(invoice.subtotal),
+    tax: money.formatPlain(invoice.tax),
+    total: money.formatPlain(invoice.total),
+    status: invoice.status,
+    payments: payments,
+    entry: invoice.entry,
+    voided: invoice.voided == true,
+    voidedBy: invoice.voidedBy == nil ? "" : invoice.voidedBy,
+    voidedDate: invoice.voidedDate == nil ? "" : invoice.voidedDate,
+    notes: invoice.notes,
+  };
+}
+
+fn fromJson(data: any): map {
+  if (type(data) != "map") {
+    panic("factura: se esperaba un objeto");
+  }
+  let lines = [];
+  for item in data.lines {
+    lines[len(lines)] = line(item.description, item.account, item.count,
+    item.price, item.rate);
+  }
+  let invoice = create(data.type, data.number, data.party, data.date,
+  data.dueDate, lines, data.notes == nil ? "" : data.notes);
+  invoice.id = data.id == nil ? invoice.id : data.id;
+  invoice.status = data.status == nil ? "pending" : data.status;
+  invoice.entry = data.entry == nil ? "" : data.entry;
+  invoice.voided = data.voided == true;
+  invoice.voidedBy = data.voidedBy == nil ? "" : data.voidedBy;
+  invoice.voidedDate = data.voidedDate == nil ? "" : data.voidedDate;
+  if (data.payments != nil) {
+    for payment in data.payments {
+      invoice.payments[len(invoice.payments)] = {
+        date: payment.date,
+        amount: _amount(payment.amount, "el pago"),
+        account: payment.account,
+        entry: payment.entry == nil ? "" : payment.entry,
+      };
+    }
+  }
+  invoice.status = currentStatus(invoice);
+  return invoice;
+}
+
+fn _inRange(date: string, from: string, to: string): bool {
+  if (len(from) > 0 && date < from) {
+    return false;
+  }
+  if (len(to) > 0 && date > to) {
+    return false;
+  }
+  return true;
+}
+
+fn _movementIfExists(book: map, code: string, from: string, to: string): map {
+  if (book.byCode[code] == nil) {
+    return {debit: money.zero(), credit: money.zero()};
+  }
+  return ledger.accountMovement(book, code, from, to);
+}
+
+fn vatSummary(book: map, from: string, to: string): map {
+  var sales = 0;
+  var purchases = 0;
+  var salesNet = money.zero();
+  var salesVat = money.zero();
+  var salesTotal = money.zero();
+  var purchasesNet = money.zero();
+  var purchasesVat = money.zero();
+  var purchasesTotal = money.zero();
+  for invoice in book.invoices {
+    if (invoice.voided == true || !_inRange(invoice.date, from, to)) {
+      continue;
+    }
+    if (invoice.type == "sale") {
+      sales = sales + 1;
+      salesNet = salesNet.add(invoice.subtotal);
+      salesVat = salesVat.add(invoice.tax);
+      salesTotal = salesTotal.add(invoice.total);
+    } else {
+      purchases = purchases + 1;
+      purchasesNet = purchasesNet.add(invoice.subtotal);
+      purchasesVat = purchasesVat.add(invoice.tax);
+      purchasesTotal = purchasesTotal.add(invoice.total);
+    }
+  }
+  let debit = _movementIfExists(book, VAT_DEBIT_ACCOUNT, from, to);
+  let credit = _movementIfExists(book, VAT_CREDIT_ACCOUNT, from, to);
+  let vatDebitBook = debit.credit.subtract(debit.debit).setScale(2, "HALF_UP");
+  let vatCreditBook = credit.debit.subtract(credit.credit).setScale(2, "HALF_UP");
+  return {
+    sales: sales,
+    purchases: purchases,
+    salesNet: salesNet,
+    salesVat: salesVat,
+    salesTotal: salesTotal,
+    purchasesNet: purchasesNet,
+    purchasesVat: purchasesVat,
+    purchasesTotal: purchasesTotal,
+    vatDebitBook: vatDebitBook,
+    vatCreditBook: vatCreditBook,
+    vatPayable: vatDebitBook.subtract(vatCreditBook).setScale(2, "HALF_UP"),
+  };
+}

@@ -1,87 +1,84 @@
-// La interfaz de línea de comandos: inicio, altas, asientos, facturas,
-// informes, CSV, cierre y códigos de salida.
-
 import std.fs.dir as dir;
 import econova.cli as cli;
-import econova.persistencia as persistencia;
+import econova.persistence as persistence;
 
-let ruta = "/tmp/econova-cli-test.json";
-let ruta2 = "/tmp/econova-cli-import.json";
-let rutaCsv = "/tmp/econova-cli-test.csv";
-for archivo in [ruta, ruta2, rutaCsv] {
-  if (dir.exists(archivo)) {
-    dir.remove(archivo);
+let path = "/tmp/econova-cli-test.json";
+let path2 = "/tmp/econova-cli-import.json";
+let csvPath = "/tmp/econova-cli-test.csv";
+for file in [path, path2, csvPath] {
+  if (dir.exists(file)) {
+    dir.remove(file);
   }
 }
 
-assertEq(cli.ejecutar(["version"]), 0);
-assertEq(cli.ejecutar(["ayuda"]), 0);
-assertEq(cli.ejecutar(["demo"]), 0);
+assertEq(cli.run(["version"]), 0);
+assertEq(cli.run(["ayuda"]), 0);
+assertEq(cli.run(["demo"]), 0);
 
-assertEq(cli.ejecutar(["iniciar", "-d", ruta, "--empresa", "CLI Test",
+assertEq(cli.run(["iniciar", "-d", path, "--empresa", "CLI Test",
 "--id-fiscal", "30-9"]), 0);
-assertEq(cli.ejecutar(["iniciar", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["iniciar", "-d", ruta, "--forzar", "--empresa", "CLI Test"]), 0);
-assertEq(cli.ejecutar(["plan", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["resumen", "-d", ruta]), 0);
+assertEq(cli.run(["iniciar", "-d", path]), 1);
+assertEq(cli.run(["iniciar", "-d", path, "--forzar", "--empresa", "CLI Test"]), 0);
+assertEq(cli.run(["plan", "-d", path]), 0);
+assertEq(cli.run(["resumen", "-d", path]), 0);
 
-assertEq(cli.ejecutar(["cuenta", "agregar", "1800", "Software", "activo", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["cuenta", "agregar", "1800", "Otra", "activo", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["cuenta", "agregar", "1801", "Mala", "inventado", "-d", ruta]), 2);
-assertEq(cli.ejecutar(["cuenta", "listar", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["cuenta", "ver", "1010", "-d", ruta]), 0);
+assertEq(cli.run(["cuenta", "agregar", "1800", "Software", "activo", "-d", path]), 0);
+assertEq(cli.run(["cuenta", "agregar", "1800", "Otra", "activo", "-d", path]), 1);
+assertEq(cli.run(["cuenta", "agregar", "1801", "Mala", "inventado", "-d", path]), 2);
+assertEq(cli.run(["cuenta", "listar", "-d", path]), 0);
+assertEq(cli.run(["cuenta", "ver", "1010", "-d", path]), 0);
 
-assertEq(cli.ejecutar(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "30-1", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["tercero", "agregar", "C1", "Repetido", "cliente", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["tercero", "listar", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["tercero", "ver", "C1", "-d", ruta]), 0);
+assertEq(cli.run(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "30-1", "-d", path]), 0);
+assertEq(cli.run(["tercero", "agregar", "C1", "Repetido", "cliente", "-d", path]), 1);
+assertEq(cli.run(["tercero", "listar", "-d", path]), 0);
+assertEq(cli.run(["tercero", "ver", "C1", "-d", path]), 0);
 
-assertEq(cli.ejecutar(["asiento", "2026-01-01", "Aporte", "1010:100:", "3000::100", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["asiento", "2026-01-01", "Malo", "1010:10:", "3000::9", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["asiento", "2026-01-02", "Anulable", "1010:5:", "3000::5", "-d", ruta]), 0);
+assertEq(cli.run(["asiento", "2026-01-01", "Aporte", "1010:100:", "3000::100", "-d", path]), 0);
+assertEq(cli.run(["asiento", "2026-01-01", "Malo", "1010:10:", "3000::9", "-d", path]), 1);
+assertEq(cli.run(["asiento", "2026-01-02", "Anulable", "1010:5:", "3000::5", "-d", path]), 0);
 
-let libro = persistencia.cargar(ruta);
-let anulable = libro.asientos[1];
-assertEq(cli.ejecutar(["comprobante", anulable.id, "-d", ruta]), 0);
-assertEq(cli.ejecutar(["asiento", "anular", anulable.id, "-d", ruta]), 0);
+let book = persistence.load(path);
+let voidable = book.entries[1];
+assertEq(cli.run(["comprobante", voidable.id, "-d", path]), 0);
+assertEq(cli.run(["asiento", "anular", voidable.id, "-d", path]), 0);
 
-assertEq(cli.ejecutar(["factura", "venta", "0001-2026", "C1", "2026-01-03",
-"Servicio|4100|1|50|21", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["factura", "listar", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["factura", "ver", "V-0001-2026", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["factura", "pagar", "V-0001-2026", "1010", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["factura", "cobrar", "V-0001-2026", "1010", "2026-01-04", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["factura", "anular", "V-0001-2026", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["factura", "venta", "0002-2026", "C1", "2026-01-05",
-"Servicio|1300|1|50|21", "-d", ruta]), 1);
+assertEq(cli.run(["factura", "venta", "0001-2026", "C1", "2026-01-03",
+"Servicio|4100|1|50|21", "-d", path]), 0);
+assertEq(cli.run(["factura", "listar", "-d", path]), 0);
+assertEq(cli.run(["factura", "ver", "V-0001-2026", "-d", path]), 0);
+assertEq(cli.run(["factura", "pagar", "V-0001-2026", "1010", "-d", path]), 1);
+assertEq(cli.run(["factura", "cobrar", "V-0001-2026", "1010", "2026-01-04", "-d", path]), 0);
+assertEq(cli.run(["factura", "anular", "V-0001-2026", "-d", path]), 1);
+assertEq(cli.run(["factura", "venta", "0002-2026", "C1", "2026-01-05",
+"Servicio|1300|1|50|21", "-d", path]), 1);
 
-assertEq(cli.ejecutar(["diario", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["mayor", "1010", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["balance", "-d", ruta, "--ejercicio", "2026"]), 0);
-assertEq(cli.ejecutar(["resultados", "-d", ruta, "--ejercicio", "2026"]), 0);
-assertEq(cli.ejecutar(["situacion", "-d", ruta, "--ejercicio", "2026"]), 0);
-assertEq(cli.ejecutar(["iva", "-d", ruta, "--ejercicio", "2026"]), 0);
-assertEq(cli.ejecutar(["terceros", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["cuenta-corriente", "C1", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["balance", "-d", ruta, "--desde", "2026-02-01", "--hasta", "2026-01-01"]), 2);
+assertEq(cli.run(["diario", "-d", path]), 0);
+assertEq(cli.run(["mayor", "1010", "-d", path]), 0);
+assertEq(cli.run(["balance", "-d", path, "--ejercicio", "2026"]), 0);
+assertEq(cli.run(["resultados", "-d", path, "--ejercicio", "2026"]), 0);
+assertEq(cli.run(["situacion", "-d", path, "--ejercicio", "2026"]), 0);
+assertEq(cli.run(["iva", "-d", path, "--ejercicio", "2026"]), 0);
+assertEq(cli.run(["terceros", "-d", path]), 0);
+assertEq(cli.run(["cuenta-corriente", "C1", "-d", path]), 0);
+assertEq(cli.run(["balance", "-d", path, "--desde", "2026-02-01", "--hasta", "2026-01-01"]), 2);
 
-assertEq(cli.ejecutar(["exportar", rutaCsv, "-d", ruta]), 0);
-assertEq(cli.ejecutar(["iniciar", "-d", ruta2]), 0);
-assertEq(cli.ejecutar(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "-d", ruta2]), 0);
-assertEq(cli.ejecutar(["importar", rutaCsv, "-d", ruta2]), 0);
-assertEq(len(persistencia.cargar(ruta2).asientos), 5);
+assertEq(cli.run(["exportar", csvPath, "-d", path]), 0);
+assertEq(cli.run(["iniciar", "-d", path2]), 0);
+assertEq(cli.run(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "-d", path2]), 0);
+assertEq(cli.run(["importar", csvPath, "-d", path2]), 0);
+assertEq(len(persistence.load(path2).entries), 5);
 
-assertEq(cli.ejecutar(["cerrar", "2026", "-d", ruta]), 0);
-assertEq(cli.ejecutar(["asiento", "2026-06-01", "Tarde", "1010:1:", "3000::1", "-d", ruta]), 1);
-assertEq(cli.ejecutar(["balance", "-d", ruta]), 0);
+assertEq(cli.run(["cerrar", "2026", "-d", path]), 0);
+assertEq(cli.run(["asiento", "2026-06-01", "Tarde", "1010:1:", "3000::1", "-d", path]), 1);
+assertEq(cli.run(["balance", "-d", path]), 0);
 
-assertEq(cli.ejecutar(["mayor", "-d", ruta]), 2);
-assertEq(cli.ejecutar(["inventado", "-d", ruta]), 2);
-assertEq(cli.ejecutar(["asiento", "-d", ruta]), 2);
+assertEq(cli.run(["mayor", "-d", path]), 2);
+assertEq(cli.run(["inventado", "-d", path]), 2);
+assertEq(cli.run(["asiento", "-d", path]), 2);
 
-for archivo in [ruta, ruta2, rutaCsv] {
-  if (dir.exists(archivo)) {
-    dir.remove(archivo);
+for file in [path, path2, csvPath] {
+  if (dir.exists(file)) {
+    dir.remove(file);
   }
 }
 print("cli_test: ok");

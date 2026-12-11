@@ -1,0 +1,123 @@
+// Customers, suppliers and dual-purpose parties with a control account.
+
+enum PartyType { Customer, Supplier, Both }
+
+fn typeName(partyType: PartyType): string {
+  switch (partyType) {
+    case PartyType.Customer: { return "Cliente"; }
+    case PartyType.Supplier: { return "Proveedor"; }
+    case PartyType.Both: { return "Cliente/Proveedor"; }
+  }
+  return "Desconocido";
+}
+
+fn typeKey(partyType: PartyType): string {
+  switch (partyType) {
+    case PartyType.Customer: { return "customer"; }
+    case PartyType.Supplier: { return "supplier"; }
+    case PartyType.Both: { return "both"; }
+  }
+  return "unknown";
+}
+
+fn tryParseType(text: any): map {
+  if (type(text) != "string") {
+    return {ok: false, value: nil, error: "tercero: el tipo debe ser un texto"};
+  }
+  let key = text.trim().lower();
+  if (key == "customer" || key == "cliente" || key == "clientes") {
+    return {ok: true, value: PartyType.Customer, error: nil};
+  }
+  if (key == "supplier" || key == "proveedor" || key == "proveedores") {
+    return {ok: true, value: PartyType.Supplier, error: nil};
+  }
+  if (key == "both" || key == "ambos" || key == "cliente/proveedor") {
+    return {ok: true, value: PartyType.Both, error: nil};
+  }
+  return {ok: false, value: nil,
+    error: "tercero: tipo desconocido '" + text + "' (use cliente, proveedor o ambos)"};
+}
+
+fn parseType(text: string): PartyType {
+  let result = tryParseType(text);
+  if (!result.ok) {
+    panic(result.error);
+  }
+  return result.value;
+}
+
+fn defaultAccount(partyType: PartyType): string {
+  return partyType == PartyType.Supplier ? "2000" : "1100";
+}
+
+fn create(id: string, name: string, partyType: PartyType, taxId: string, account: string): map {
+  let key = id.trim();
+  if (len(key) == 0) {
+    panic("tercero: el id no puede estar vacío");
+  }
+  if (key.contains(" ")) {
+    panic("tercero: el id no puede contener espacios");
+  }
+  if (len(name.trim()) == 0) {
+    panic("tercero: el nombre no puede estar vacío");
+  }
+  let control = len(account.trim()) == 0 ? defaultAccount(partyType) : account.trim();
+  return {
+    id: key,
+    name: name.trim(),
+    type: partyType,
+    taxId: taxId.trim(),
+    account: control,
+    email: "",
+    phone: "",
+  };
+}
+
+fn validate(party: any): map {
+  if (type(party) != "map") {
+    panic("tercero: se esperaba un mapa");
+  }
+  if (type(party.id) != "string" || len(party.id) == 0) {
+    panic("tercero: el id debe ser un texto no vacío");
+  }
+  if (type(party.name) != "string" || len(party.name) == 0) {
+    panic("tercero: el nombre debe ser un texto no vacío");
+  }
+  if (type(party.type) != "int" || party.type < 0 || party.type > 2) {
+    panic("tercero: el tipo debe ser un PartyType");
+  }
+  if (type(party.account) != "string" || len(party.account) == 0) {
+    panic("tercero: la cuenta de control debe ser un texto no vacío");
+  }
+  return party;
+}
+
+fn toJson(party: map): map {
+  return {
+    id: party.id,
+    name: party.name,
+    type: typeKey(party.type),
+    taxId: party.taxId,
+    account: party.account,
+    email: party.email,
+    phone: party.phone,
+  };
+}
+
+fn fromJson(data: any): map {
+  if (type(data) != "map") {
+    panic("tercero: se esperaba un objeto");
+  }
+  let party = create(data.id, data.name, parseType(data.type),
+  data.taxId == nil ? "" : data.taxId,
+  data.account == nil ? "" : data.account);
+  party.email = data.email == nil ? "" : data.email;
+  party.phone = data.phone == nil ? "" : data.phone;
+  return party;
+}
+
+fn sorted(parties: array): array {
+  let copy = parties.clone();
+  copy.sort((left: any, right: any) => left.id < right.id);
+  return copy;
+}
