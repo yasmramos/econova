@@ -20,8 +20,8 @@ fn spec(): map {
     name: "econova",
     description: "Sistema contable de partida doble.",
     options: [
-    {name: "datos", short: "d", kind: "string", def: "datos/econova.json",
-      help: "Libro JSON (por defecto datos/econova.json)."},
+    {name: "datos", short: "d", kind: "string", def: "data/econova.json",
+      help: "Libro JSON (por defecto data/econova.json)."},
     {name: "desde", kind: "string", help: "Fecha inicial AAAA-MM-DD."},
     {name: "hasta", kind: "string", help: "Fecha final AAAA-MM-DD."},
     {name: "ejercicio", kind: "int", help: "Atajo: del 1 de enero al 31 de diciembre del año."},
@@ -42,8 +42,8 @@ fn spec(): map {
     {name: "notas", kind: "string", def: "", help: "Observaciones de una factura."},
     ],
     positionals: [
-    {name: "comando"},
-    {name: "args", variadic: true},
+    {name: "command"},
+    {name: "arguments", variadic: true},
     ],
   };
 }
@@ -54,7 +54,7 @@ fn helpText(): string {
   + "Uso: econova <comando> [argumentos] [opciones]\n"
   + "\n"
   + "Opciones globales:\n"
-  + "  -d, --datos <ruta>       Libro JSON (por defecto datos/econova.json)\n"
+  + "  -d, --datos <ruta>       Libro JSON (por defecto data/econova.json)\n"
   + "      --desde <fecha>      Fecha inicial AAAA-MM-DD\n"
   + "      --hasta <fecha>      Fecha final AAAA-MM-DD\n"
   + "      --ejercicio <año>    Atajo: 01-01 a 12-31 del año\n"
@@ -190,7 +190,7 @@ fn _invoiceLine(text: string): map {
 }
 
 fn _init(options: map): int {
-  let path = _textOption(options, "datos", "datos/econova.json");
+  let path = _textOption(options, "datos", "data/econova.json");
   if (exists(path) && options.forzar != true) {
     return _fail("ya existe un libro en '" + path + "'; use --forzar para reemplazarlo", 1);
   }
@@ -537,7 +537,7 @@ fn run(argv: array): int {
   if (command == "iniciar") {
     return _protectedResult(pcall(_init, options));
   }
-  let data = _textOption(options, "datos", "datos/econova.json");
+  let data = _textOption(options, "datos", "data/econova.json");
   if (!exists(data)) {
     return _fail("no hay libro en '" + data + "'; ejecute 'econova iniciar'", 1);
   }

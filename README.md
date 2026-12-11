@@ -129,7 +129,7 @@ make lint          # oskelint con la regla truthy-condition
 ## Primeros pasos
 
 ```sh
-# Crea datos/econova.json con el plan de cuentas por defecto.
+# Crea data/econova.json con el plan de cuentas por defecto.
 "$OSKEL" src/main.oskl iniciar \
   --empresa "Mi PyME SRL" --id-fiscal "30-12345678-9"
 
@@ -156,7 +156,7 @@ make lint          # oskelint con la regla truthy-condition
 "$OSKEL" src/main.oskl iva --ejercicio 2026
 ```
 
-El libro se guarda por defecto en `datos/econova.json`. Use `--datos <ruta>`
+El libro se guarda por defecto en `data/econova.json`. Use `--datos <ruta>`
 para trabajar con otro archivo.
 
 ## Comandos
@@ -202,7 +202,7 @@ para trabajar con otro archivo.
 
 | Opción | Descripción |
 | --- | --- |
-| `-d, --datos <ruta>` | Libro JSON (por defecto `datos/econova.json`). |
+| `-d, --datos <ruta>` | Libro JSON (por defecto `data/econova.json`). |
 | `--desde <AAAA-MM-DD>` | Fecha inicial del informe. |
 | `--hasta <AAAA-MM-DD>` | Fecha final del informe. |
 | `--ejercicio <año>` | Atajo: `01-01` a `12-31` del año. |
@@ -266,9 +266,11 @@ Servicio exento|4100|1|1000|0
 
 ```text
 econova/
+├── AGENTS.md                   instrucciones para agentes y colaboradores
 ├── oskel.toml                  manifiesto del paquete
-├── pruebas.sh                  ejecuta las pruebas en la VM de Oskel
-├── datos/                      libro JSON por defecto (no versionado)
+├── run_tests.sh                ejecuta las pruebas en la VM de Oskel
+├── data/                       libro JSON por defecto (no versionado)
+├── docs/adr/                   decisiones de arquitectura
 ├── src/
 │   ├── main.oskl               punto de entrada
 │   └── econova/
@@ -285,10 +287,17 @@ econova/
 └── tests/                      nueve suites de pruebas
 ```
 
+## Desarrollo
+
+El código, los nombres internos, los comentarios y las pruebas están en inglés;
+la interfaz de usuario sigue en español. La política completa y los comandos de
+desarrollo están en [`AGENTS.md`](AGENTS.md), y la decisión se documenta en
+[`docs/adr/0001-english-code-spanish-ui.md`](docs/adr/0001-english-code-spanish-ui.md).
+
 ## Pruebas
 
 ```sh
-OSKEL=/ruta/a/Oskel/build/oskel ./pruebas.sh
+OSKEL=/ruta/a/Oskel/build/oskel ./run_tests.sh
 ```
 
 El script define `OSKEL_MODULE_ROOT=src`, busca `../Oskel/std` si no se definió

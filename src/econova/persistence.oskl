@@ -191,10 +191,10 @@ fn importCsv(book: map, text: string): int {
   || rows[0].date == nil || rows[0].description == nil) {
     panic("persistencia: el CSV necesita las columnas entry, date, description y account");
   }
-  let grupos = collections.groupBy(rows, (row: any) => row.entry);
+  let groups = collections.groupBy(rows, (row: any) => row.entry);
   var count = 0;
-  for key in grupos {
-    let group = grupos[key];
+  for key in groups {
+    let group = groups[key];
     let lines = [];
     for row in group {
       lines[len(lines)] = journal.line(row.account, _amountFromCsv(row.debit),
