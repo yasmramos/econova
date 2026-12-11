@@ -21,7 +21,7 @@ run:
 	$(OSKEL) src/main.oskl $(ARGS)
 
 test:
-	OSKEL=$(OSKEL) ./pruebas.sh
+	OSKEL=$(OSKEL) ./run_tests.sh
 
 check:
 	$(OSKEL) -c src/main.oskl

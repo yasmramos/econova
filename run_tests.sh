@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Run every tests/*_test.oskl in the Oskel VM.
-#   OSKEL=/path/to/oskel ./pruebas.sh
+#   OSKEL=/path/to/oskel ./run_tests.sh
 # If OSKEL_STDLIB is not set, look for ../Oskel/std next to the project.
 set -eu
 

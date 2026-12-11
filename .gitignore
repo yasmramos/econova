@@ -1,5 +1,5 @@
-datos/*.json
-datos/*.csv
+data/*.json
+data/*.csv
 target/
 build/
 *.oskc
