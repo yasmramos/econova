@@ -1,6 +1,6 @@
 # 0001 — English implementation, Spanish user interface
 
-- Status: Accepted
+- Status: Accepted (amended by [0002](0002-english-documentation-and-prs.md))
 - Date: 2026-12-11
 - Deciders: Econova maintainers
 
@@ -82,5 +82,6 @@ Negative:
 
 - Document the JSON schema in `README.md`.
 - Keep `AGENTS.md` and this ADR in sync with the language policy.
+- See ADR 0002 for the English README and pull request policy.
 - If backward compatibility becomes a requirement, add a loader that accepts
   the old Spanish JSON keys and normalizes them to the English schema.

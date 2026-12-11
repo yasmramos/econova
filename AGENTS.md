@@ -6,15 +6,21 @@ payments, period closing, text reports and JSON/CSV persistence.
 
 ## Language policy
 
-The project deliberately separates the implementation language from the user
-interface language:
+The project separates the implementation and collaboration language from the
+user interface language:
 
-- Source code, module names, file names, identifiers, comments, tests,
-  `AGENTS.md` and ADRs are written in **English**.
+- Source code, module names, file names, identifiers, comments and tests are
+  written in **English**.
+- Repository documentation is in **English**: `README.md`, `AGENTS.md` and
+  ADRs.
+- Commit messages, pull request titles, pull request descriptions and review
+  comments are in **English**.
 - The user-facing interface stays in **Spanish**: CLI command and option names,
   help text, report titles, status labels, error messages and the money format
   `1.234,56`.
 - Do not translate Spanish UI strings unless the product language changes.
+- README code blocks may quote Spanish CLI commands and Spanish output because
+  they show the actual interface.
 - Internal values are English (`asset`, `debit`, `sale`, `paid`, `opening`).
   Render them in Spanish through the existing mapping functions:
   `accounts.typeName`, `accounts.sideName`, `invoices.typeName`,
@@ -25,7 +31,8 @@ interface language:
   because they are domain content, not code.
 
 The rationale and consequences are recorded in
-`docs/adr/0001-english-code-spanish-ui.md`.
+`docs/adr/0001-english-code-spanish-ui.md` and
+`docs/adr/0002-english-documentation-and-prs.md`.
 
 ## Layout
 
@@ -116,5 +123,6 @@ point.
 3. Run `oskelp test`, lint and the native demo parity check.
 4. Update `README.md` and the relevant ADR when behavior or architecture
    changes.
-5. Commit with a conventional message and update the open pull request. Do not
-   push directly to `main`.
+5. Commit with a conventional message in English and update the open pull
+   request. PR titles and descriptions are also in English. Do not push
+   directly to `main`.

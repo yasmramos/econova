@@ -2,7 +2,8 @@
 
 | ADR | Title | Status |
 | --- | --- | --- |
-| [0001](0001-english-code-spanish-ui.md) | English implementation, Spanish user interface | Accepted |
+| [0001](0001-english-code-spanish-ui.md) | English implementation, Spanish user interface | Accepted (amended by 0002) |
+| [0002](0002-english-documentation-and-prs.md) | English documentation and pull requests | Accepted |
 
 Add a new numbered file for each decision that changes the architecture, the
 public contract or a project-wide convention. Keep the index above current.
