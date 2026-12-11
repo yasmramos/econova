@@ -1,0 +1,195 @@
+// Chart of accounts: account types, normal sides and the default chart.
+
+enum AccountType { Asset, Liability, Equity, Income, Expense }
+
+fn typeName(accountType: AccountType): string {
+  switch (accountType) {
+    case AccountType.Asset: { return "Activo"; }
+    case AccountType.Liability: { return "Pasivo"; }
+    case AccountType.Equity: { return "Patrimonio"; }
+    case AccountType.Income: { return "Ingreso"; }
+    case AccountType.Expense: { return "Gasto"; }
+  }
+  return "Desconocido";
+}
+
+fn sideName(side: string): string {
+  return side == "debit" ? "deudora" : "acreedora";
+}
+
+fn typeKey(accountType: AccountType): string {
+  switch (accountType) {
+    case AccountType.Asset: { return "asset"; }
+    case AccountType.Liability: { return "liability"; }
+    case AccountType.Equity: { return "equity"; }
+    case AccountType.Income: { return "income"; }
+    case AccountType.Expense: { return "expense"; }
+  }
+  return "unknown";
+}
+
+fn tryParseType(text: any): map {
+  if (type(text) != "string") {
+    return {ok: false, value: nil, error: "cuenta: el tipo debe ser un texto"};
+  }
+  let key = text.trim().lower();
+  if (key == "asset" || key == "activo" || key == "activos") {
+    return {ok: true, value: AccountType.Asset, error: nil};
+  }
+  if (key == "liability" || key == "pasivo" || key == "pasivos") {
+    return {ok: true, value: AccountType.Liability, error: nil};
+  }
+  if (key == "equity" || key == "patrimonio" || key == "capital") {
+    return {ok: true, value: AccountType.Equity, error: nil};
+  }
+  if (key == "income" || key == "revenue" || key == "ingreso" || key == "ingresos") {
+    return {ok: true, value: AccountType.Income, error: nil};
+  }
+  if (key == "expense" || key == "gasto" || key == "gastos") {
+    return {ok: true, value: AccountType.Expense, error: nil};
+  }
+  return {ok: false, value: nil,
+    error: "cuenta: tipo desconocido '" + text
+    + "' (use activo, pasivo, patrimonio, ingreso o gasto)"};
+}
+
+fn parseType(text: string): AccountType {
+  let result = tryParseType(text);
+  if (!result.ok) {
+    panic(result.error);
+  }
+  return result.value;
+}
+
+fn isDebitSide(accountType: AccountType): bool {
+  return accountType == AccountType.Asset || accountType == AccountType.Expense;
+}
+
+// Assets and expenses are debit-normal; liabilities, equity and income are credit-normal.
+fn normalSide(accountType: AccountType): string {
+  return isDebitSide(accountType) ? "debit" : "credit";
+}
+
+fn _normalizeSide(side: string): string {
+  if (side == "deudora") {
+    return "debit";
+  }
+  if (side == "acreedora") {
+    return "credit";
+  }
+  return side;
+}
+
+fn _onlyDigits(text: string): bool {
+  if (len(text) == 0) {
+    return false;
+  }
+  for character in text.chars() {
+    if (character < "0" || character > "9") {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn createWithSide(code: string, name: string, accountType: AccountType,
+side: string, postable: bool): map {
+  if (!_onlyDigits(code)) {
+    panic("cuenta: el código '" + code + "' debe contener sólo dígitos");
+  }
+  if (len(name.trim()) == 0) {
+    panic("cuenta: el nombre no puede estar vacío");
+  }
+  let normalized = _normalizeSide(side);
+  if (normalized != "debit" && normalized != "credit") {
+    panic("cuenta: la naturaleza debe ser deudora o acreedora");
+  }
+  return {
+    code: code,
+    name: name.trim(),
+    type: accountType,
+    side: normalized,
+    postable: postable,
+  };
+}
+
+fn create(code: string, name: string, accountType: AccountType, postable: bool): map {
+  return createWithSide(code, name, accountType, normalSide(accountType), postable);
+}
+
+fn validate(account: any): map {
+  if (type(account) != "map") {
+    panic("cuenta: se esperaba un mapa");
+  }
+  if (type(account.code) != "string" || !_onlyDigits(account.code)) {
+    panic("cuenta: el código debe ser un texto de dígitos");
+  }
+  if (type(account.name) != "string" || len(account.name.trim()) == 0) {
+    panic("cuenta: el nombre debe ser un texto no vacío");
+  }
+  if (type(account.type) != "int" || account.type < 0 || account.type > 4) {
+    panic("cuenta: el tipo debe ser un TipoCuenta");
+  }
+  let normalized = _normalizeSide(account.side);
+  if (normalized != "debit" && normalized != "credit") {
+    panic("cuenta: la naturaleza debe ser deudora o acreedora");
+  }
+  account.side = normalized;
+  if (type(account.postable) != "bool") {
+    panic("cuenta: 'imputable' debe ser un booleano");
+  }
+  return account;
+}
+
+fn defaultChart(): array {
+  return [
+  create("1000", "Caja", AccountType.Asset, true),
+  create("1010", "Banco", AccountType.Asset, true),
+  create("1100", "Cuentas por cobrar clientes", AccountType.Asset, true),
+  create("1200", "IVA crédito fiscal", AccountType.Asset, true),
+  create("1300", "Mercaderías", AccountType.Asset, true),
+  create("1400", "Anticipos a proveedores", AccountType.Asset, true),
+  create("1500", "Muebles y útiles", AccountType.Asset, true),
+  create("1510", "Equipos de cómputo", AccountType.Asset, true),
+  // Contra-asset: it reduces the gross value of property and equipment.
+  createWithSide("1590", "Depreciación acumulada", AccountType.Asset, "credit", true),
+  create("2000", "Cuentas por pagar proveedores", AccountType.Liability, true),
+  create("2100", "IVA débito fiscal", AccountType.Liability, true),
+  create("2200", "Sueldos y cargas sociales a pagar", AccountType.Liability, true),
+  create("2300", "Impuestos a pagar", AccountType.Liability, true),
+  create("2400", "Préstamos bancarios", AccountType.Liability, true),
+  create("3000", "Capital social", AccountType.Equity, true),
+  create("3100", "Resultados acumulados", AccountType.Equity, true),
+  create("3200", "Resultado del ejercicio", AccountType.Equity, true),
+  create("4000", "Ventas", AccountType.Income, true),
+  create("4100", "Prestación de servicios", AccountType.Income, true),
+  create("4200", "Otros ingresos", AccountType.Income, true),
+  create("5000", "Costo de mercaderías vendidas", AccountType.Expense, true),
+  create("5100", "Sueldos y jornales", AccountType.Expense, true),
+  create("5200", "Alquileres", AccountType.Expense, true),
+  create("5300", "Servicios básicos", AccountType.Expense, true),
+  create("5400", "Honorarios profesionales", AccountType.Expense, true),
+  create("5500", "Depreciaciones", AccountType.Expense, true),
+  create("5600", "Gastos bancarios", AccountType.Expense, true),
+  create("5700", "Impuestos y tasas", AccountType.Expense, true),
+  create("5900", "Otros gastos", AccountType.Expense, true),
+  ];
+}
+
+fn byCode(accounts: array): map {
+  let index = {};
+  for account in accounts {
+    validate(account);
+    if (index[account.code] != nil) {
+      panic("cuenta: código duplicado '" + account.code + "'");
+    }
+    index[account.code] = account;
+  }
+  return index;
+}
+
+fn sorted(accounts: array): array {
+  let copy = accounts.clone();
+  copy.sort((left: any, right: any) => left.code < right.code);
+  return copy;
+}

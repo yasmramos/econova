@@ -1,0 +1,86 @@
+import econova.money as money;
+import econova.parties as parties;
+import econova.journal as journal;
+import econova.ledger as ledger;
+
+let book = ledger.newBook(ledger.defaultCompany("Libro Test", "30-1", "$"));
+ledger.addParty(book,
+parties.create("CLI1", "Cliente Uno", parties.PartyType.Customer, "", "1100"));
+
+ledger.registerSimple(book, "2026-01-01", "Apertura", "AP", "apertura",
+"1000", "3000", money.parse("1000.00"));
+ledger.register(book, journal.create("2026-01-15", "Venta a crédito", "V1", "venta", [
+journal.line("1100", money.parse("210.00"), money.zero(), "CLI1", "V1"),
+journal.creditLine("4100", money.parse("200.00")),
+journal.creditLine("2100", money.parse("10.00")),
+]));
+ledger.registerSimple(book, "2026-01-20", "Alquiler", "ALQ", "manual",
+"5200", "1010", money.parse("50.00"));
+
+assertEq(len(book.entries), 3);
+assertEq(money.format(ledger.accountBalance(book, "1000", "")), "1.000,00");
+assertEq(money.format(ledger.accountBalance(book, "1010", "")), "-50,00");
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "210,00");
+assertEq(money.format(ledger.accountBalance(book, "4100", "")), "-200,00");
+assertEq(money.format(ledger.accountBalance(book, "2100", "")), "-10,00");
+assertEq(money.format(ledger.accountBalance(book, "5200", "")), "50,00");
+
+let trialBalance = ledger.trialBalanceRows(book, "", "");
+assertEq(money.format(trialBalance.totalDebit), "1.260,00");
+assertEq(money.format(trialBalance.totalCredit), "1.260,00");
+assertEq(money.format(trialBalance.totalDebtor), "1.260,00");
+assertEq(money.format(trialBalance.totalCreditor), "1.260,00");
+assertEq(trialBalance.balanced, true);
+
+let incomeStatement = ledger.incomeStatement(book, "", "");
+assertEq(money.format(incomeStatement.totalIncome), "200,00");
+assertEq(money.format(incomeStatement.totalExpenses), "50,00");
+assertEq(money.format(incomeStatement.result), "150,00");
+
+let position = ledger.balanceSheet(book, "");
+assertEq(money.format(position.totalAssets), "1.160,00");
+assertEq(money.format(position.totalLiabilities), "10,00");
+assertEq(money.format(position.totalEquityWithResult), "1.150,00");
+assertEq(money.format(position.totalLiabilitiesAndEquity), "1.160,00");
+assertEq(position.balanced, true);
+
+let before = ledger.balanceSheet(book, "2026-01-10");
+assertEq(money.format(before.totalAssets), "1.000,00");
+assertEq(money.format(before.totalLiabilities), "0,00");
+assertEq(before.balanced, true);
+
+assertEq(money.format(ledger.openingBalance(book, "1100", "2026-01-15")), "0,00");
+let movement = ledger.accountMovement(book, "1100", "2026-01-15", "2026-01-31");
+assertEq(money.format(movement.debit), "210,00");
+assertEq(money.format(movement.credit), "0,00");
+assertEq(len(ledger.accountMovements(book, "1000", "", "")), 1);
+assertEq(len(ledger.partyMovements(book, "CLI1", "", "")), 1);
+assertEq(money.format(ledger.partyBalance(book, "CLI1", "")), "210,00");
+assertEq(money.format(ledger.partyBalanceBefore(book, "CLI1", "2026-01-15")), "0,00");
+
+let summary = ledger.summary(book, "");
+assertEq(money.format(summary.available), "950,00");
+assertEq(money.format(summary.receivables), "210,00");
+assertEq(money.format(summary.vatPayable), "10,00");
+assertEq(money.format(summary.result), "150,00");
+assertEq(summary.balanced, true);
+
+assertEq(pcall(() => ledger.closeYear(book, 2026, "2026-01-10")).ok, false);
+assertEq(pcall(() => ledger.closeYear(book, 2026, "2025-12-31")).ok, false);
+let closing = ledger.closeYear(book, 2026, "");
+assertEq(money.format(closing.result), "150,00");
+assertEq(ledger.isPeriodOpen(book, 2026), false);
+assertEq(money.format(ledger.accountBalance(book, "4100", "")), "0,00");
+assertEq(money.format(ledger.accountBalance(book, "5200", "")), "0,00");
+assertEq(money.format(ledger.accountBalance(book, "3100", "")), "-150,00");
+
+let after = ledger.balanceSheet(book, "");
+assertEq(money.format(after.result), "0,00");
+assertEq(money.format(after.totalEquityWithResult), "1.150,00");
+assertEq(after.balanced, true);
+
+assertEq(pcall(() => ledger.closeYear(book, 2026, "")).ok, false);
+assertEq(pcall(() => ledger.registerSimple(book, "2026-12-31", "Tarde", "", "manual",
+"1000", "3000", money.parse("1.00"))).ok, false);
+
+print("ledger_test: ok");

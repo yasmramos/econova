@@ -1,21 +1,16 @@
-// La interfaz de línea de comandos.
-//
-// `ejecutar` analiza las opciones globales con `std.cli`, despacha el comando
-// y devuelve el código de salida. Los comandos que modifican el libro lo
-// cargan, aplican una operación, lo guardan e imprimen una confirmación; los
-// informes sólo lo leen.
+// Spanish command-line interface; usage errors return 2, domain errors return 1.
 
 import std.cli;
 import std.datetime;
 import { exists, readText } from std.fs;
-import econova.dinero as dinero;
-import econova.cuentas as cuentas;
-import econova.terceros as terceros;
-import econova.asientos as asientos;
-import econova.facturas as facturas;
-import econova.libro as contabilidad;
-import econova.informes as informes;
-import econova.persistencia as persistencia;
+import econova.money as money;
+import econova.accounts as accounts;
+import econova.parties as parties;
+import econova.journal as journal;
+import econova.invoices as invoices;
+import econova.ledger as ledger;
+import econova.reports as reports;
+import econova.persistence as persistence;
 import econova.demo as demo;
 
 const VERSION = "1.0.0";
@@ -53,7 +48,7 @@ fn spec(): map {
   };
 }
 
-fn ayuda(): string {
+fn helpText(): string {
   return "Econova · Sistema contable de partida doble\n"
   + "\n"
   + "Uso: econova <comando> [argumentos] [opciones]\n"
@@ -122,428 +117,429 @@ fn ayuda(): string {
   + "Cada línea de asiento lleva un solo lado positivo: 1100:1500: o 3000::1500.\n";
 }
 
-fn _texto(opciones: map, clave: string, defecto: string): string {
-  let valor = opciones[clave];
-  return valor == nil ? defecto : str(valor);
+fn _textOption(options: map, key: string, fallback: string): string {
+  let value = options[key];
+  return value == nil ? fallback : str(value);
 }
 
-fn _rango(opciones: map): map {
-  var desde = _texto(opciones, "desde", "");
-  var hasta = _texto(opciones, "hasta", "");
-  let ejercicio = opciones.ejercicio;
-  if (ejercicio != nil && ejercicio != 0) {
-    desde = str(ejercicio) + "-01-01";
-    hasta = str(ejercicio) + "-12-31";
+fn _range(options: map): map {
+  var from = _textOption(options, "desde", "");
+  var to = _textOption(options, "hasta", "");
+  let year = options.ejercicio;
+  if (year != nil && year != 0) {
+    from = str(year) + "-01-01";
+    to = str(year) + "-12-31";
   }
-  if (len(desde) > 0) {
-    if (!asientos.fechaValida(desde)) {
-      panic("uso: fecha inicial inválida '" + desde + "'");
+  if (len(from) > 0) {
+    if (!journal.isValidDate(from)) {
+      panic("uso: fecha inicial inválida '" + from + "'");
     }
-    desde = asientos.normalizarFecha(desde);
+    from = journal.normalizeDate(from);
   }
-  if (len(hasta) > 0) {
-    if (!asientos.fechaValida(hasta)) {
-      panic("uso: fecha final inválida '" + hasta + "'");
+  if (len(to) > 0) {
+    if (!journal.isValidDate(to)) {
+      panic("uso: fecha final inválida '" + to + "'");
     }
-    hasta = asientos.normalizarFecha(hasta);
+    to = journal.normalizeDate(to);
   }
-  if (len(desde) > 0 && len(hasta) > 0 && desde > hasta) {
+  if (len(from) > 0 && len(to) > 0 && from > to) {
     panic("uso: el rango de fechas está invertido");
   }
-  return {desde: desde, hasta: hasta};
+  return {from: from, to: to};
 }
 
-fn _hoy(): string {
+fn _today(): string {
   return datetime.format(datetime.today(), "%Y-%m-%d");
 }
 
-fn _fallo(mensaje: string, codigo: int): int {
-  eprint("econova: " + mensaje);
-  return codigo;
+fn _fail(message: string, code: int): int {
+  eprint("econova: " + message);
+  return code;
 }
 
-fn _uso(mensaje: string): any {
-  return error("uso: " + mensaje, 2);
+// Usage errors carry the conventional exit code 2.
+fn _usage(message: string): any {
+  return error("uso: " + message, 2);
 }
 
-fn _lineaAsiento(texto: string): map {
-  let partes = texto.split(":");
-  if (len(partes) < 3 || len(partes) > 5) {
-    panic(_uso("cada línea de asiento es <cuenta>:<debe>:<haber>[:tercero[:documento]]"));
+fn _entryLine(text: string): map {
+  let parts = text.split(":");
+  if (len(parts) < 3 || len(parts) > 5) {
+    panic(_usage("cada línea de asiento es <cuenta>:<debe>:<haber>[:tercero[:documento]]"));
   }
-  let debe = len(partes[1]) == 0 ? dinero.cero() : dinero.parse(partes[1]);
-  let haber = len(partes[2]) == 0 ? dinero.cero() : dinero.parse(partes[2]);
-  if (dinero.esCero(debe) && dinero.esCero(haber)) {
-    panic(_uso("cada línea necesita un importe en el debe o en el haber"));
+  let debit = len(parts[1]) == 0 ? money.zero() : money.parse(parts[1]);
+  let credit = len(parts[2]) == 0 ? money.zero() : money.parse(parts[2]);
+  if (money.isZero(debit) && money.isZero(credit)) {
+    panic(_usage("cada línea necesita un importe en el debe o en el haber"));
   }
-  if (dinero.esPositivo(debe) && dinero.esPositivo(haber)) {
-    panic(_uso("cada línea lleva un solo lado positivo"));
+  if (money.isPositive(debit) && money.isPositive(credit)) {
+    panic(_usage("cada línea lleva un solo lado positivo"));
   }
-  return asientos.linea(partes[0], debe, haber,
-  len(partes) > 3 ? partes[3] : "",
-  len(partes) > 4 ? partes[4] : "");
+  return journal.line(parts[0], debit, credit,
+  len(parts) > 3 ? parts[3] : "",
+  len(parts) > 4 ? parts[4] : "");
 }
 
-fn _lineaFactura(texto: string): map {
-  let partes = texto.split("|");
-  if (len(partes) < 4 || len(partes) > 5) {
-    panic(_uso("cada línea de factura es descripción|cuenta|cantidad|precio[|iva]"));
+fn _invoiceLine(text: string): map {
+  let parts = text.split("|");
+  if (len(parts) < 4 || len(parts) > 5) {
+    panic(_usage("cada línea de factura es descripción|cuenta|cantidad|precio[|iva]"));
   }
-  return facturas.linea(partes[0], partes[1], partes[2], partes[3],
-  len(partes) > 4 ? partes[4] : "21");
+  return invoices.line(parts[0], parts[1], parts[2], parts[3],
+  len(parts) > 4 ? parts[4] : "21");
 }
 
-fn _iniciar(opciones: map): int {
-  let ruta = _texto(opciones, "datos", "datos/econova.json");
-  if (exists(ruta) && opciones.forzar != true) {
-    return _fallo("ya existe un libro en '" + ruta + "'; use --forzar para reemplazarlo", 1);
+fn _init(options: map): int {
+  let path = _textOption(options, "datos", "datos/econova.json");
+  if (exists(path) && options.forzar != true) {
+    return _fail("ya existe un libro en '" + path + "'; use --forzar para reemplazarlo", 1);
   }
-  let empresa = contabilidad.empresaPorDefecto(_texto(opciones, "empresa", "Mi Empresa"),
-  _texto(opciones, "id-fiscal", ""), _texto(opciones, "moneda", "$"));
-  let libro = contabilidad.nuevo(empresa);
-  persistencia.guardar(libro, ruta);
-  print("Libro inicializado en " + ruta + " con " + str(len(libro.cuentas)) + " cuentas.");
+  let company = ledger.defaultCompany(_textOption(options, "empresa", "Mi Empresa"),
+  _textOption(options, "id-fiscal", ""), _textOption(options, "moneda", "$"));
+  let book = ledger.newBook(company);
+  persistence.save(book, path);
+  print("Libro inicializado en " + path + " con " + str(len(book.accounts)) + " cuentas.");
   return 0;
 }
 
-fn _comandoCuenta(libro: map, argumentos: array, opciones: map, datos: string): int {
-  if (len(argumentos) == 0) {
-    panic(_uso("cuenta listar | agregar | ver"));
+fn _accountCommand(book: map, arguments: array, options: map, data: string): int {
+  if (len(arguments) == 0) {
+    panic(_usage("cuenta listar | agregar | ver"));
   }
-  let color = opciones.color == true;
-  if (argumentos[0] == "listar") {
-    print(informes.planCuentas(libro, color));
+  let color = options.color == true;
+  if (arguments[0] == "listar") {
+    print(reports.chartOfAccounts(book, color));
     return 0;
   }
-  if (argumentos[0] == "ver") {
-    if (len(argumentos) != 2) {
-      panic(_uso("cuenta ver <código>"));
+  if (arguments[0] == "ver") {
+    if (len(arguments) != 2) {
+      panic(_usage("cuenta ver <código>"));
     }
-    print(informes.mayor(libro, argumentos[1], "", "", color));
+    print(reports.ledgerReport(book, arguments[1], "", "", color));
     return 0;
   }
-  if (argumentos[0] == "agregar") {
-    if (len(argumentos) != 4) {
-      panic(_uso("cuenta agregar <código> <nombre> <tipo>"));
+  if (arguments[0] == "agregar") {
+    if (len(arguments) != 4) {
+      panic(_usage("cuenta agregar <código> <nombre> <tipo>"));
     }
-    let tipo = cuentas.tryParseTipo(argumentos[3]);
-    if (!tipo.ok) {
-      panic("uso: " + tipo.error);
+    let accountType = accounts.tryParseType(arguments[3]);
+    if (!accountType.ok) {
+      panic("uso: " + accountType.error);
     }
-    let cuenta = cuentas.crear(argumentos[1], argumentos[2], tipo.value, opciones.agrupadora != true);
-    contabilidad.agregarCuenta(libro, cuenta);
-    persistencia.guardar(libro, datos);
-    print("Cuenta agregada: " + cuenta.codigo + "  " + cuenta.nombre
-    + "  (" + cuentas.tipoNombre(cuenta.tipo) + ")");
+    let account = accounts.create(arguments[1], arguments[2], accountType.value, options.agrupadora != true);
+    ledger.addAccount(book, account);
+    persistence.save(book, data);
+    print("Cuenta agregada: " + account.code + "  " + account.name
+    + "  (" + accounts.typeName(account.type) + ")");
     return 0;
   }
-  panic(_uso("cuenta listar | agregar | ver"));
+  panic(_usage("cuenta listar | agregar | ver"));
   return 2;
 }
 
-fn _comandoTercero(libro: map, argumentos: array, opciones: map, datos: string): int {
-  if (len(argumentos) == 0) {
-    panic(_uso("tercero listar | agregar | ver"));
+fn _partyCommand(book: map, arguments: array, options: map, data: string): int {
+  if (len(arguments) == 0) {
+    panic(_usage("tercero listar | agregar | ver"));
   }
-  let color = opciones.color == true;
-  let rango = _rango(opciones);
-  if (argumentos[0] == "listar") {
-    print(informes.listaTerceros(libro, rango.hasta, color));
+  let color = options.color == true;
+  let period = _range(options);
+  if (arguments[0] == "listar") {
+    print(reports.partyList(book, period.to, color));
     return 0;
   }
-  if (argumentos[0] == "ver") {
-    if (len(argumentos) != 2) {
-      panic(_uso("tercero ver <id>"));
+  if (arguments[0] == "ver") {
+    if (len(arguments) != 2) {
+      panic(_usage("tercero ver <id>"));
     }
-    print(informes.cuentaCorriente(libro, argumentos[1], rango.desde, rango.hasta, color));
+    print(reports.accountCurrent(book, arguments[1], period.from, period.to, color));
     return 0;
   }
-  if (argumentos[0] == "agregar") {
-    if (len(argumentos) < 4 || len(argumentos) > 6) {
-      panic(_uso("tercero agregar <id> <nombre> <tipo> [identificación] [cuenta]"));
+  if (arguments[0] == "agregar") {
+    if (len(arguments) < 4 || len(arguments) > 6) {
+      panic(_usage("tercero agregar <id> <nombre> <tipo> [identificación] [cuenta]"));
     }
-    let tipo = terceros.tryParseTipo(argumentos[3]);
-    if (!tipo.ok) {
-      panic("uso: " + tipo.error);
+    let partyType = parties.tryParseType(arguments[3]);
+    if (!partyType.ok) {
+      panic("uso: " + partyType.error);
     }
-    let tercero = terceros.crear(argumentos[1], argumentos[2], tipo.value,
-    len(argumentos) > 4 ? argumentos[4] : "", len(argumentos) > 5 ? argumentos[5] : "");
-    contabilidad.agregarTercero(libro, tercero);
-    persistencia.guardar(libro, datos);
-    print("Tercero agregado: " + tercero.id + "  " + tercero.nombre
-    + "  (" + terceros.tipoNombre(tercero.tipo) + ", cuenta " + tercero.cuenta + ")");
+    let party = parties.create(arguments[1], arguments[2], partyType.value,
+    len(arguments) > 4 ? arguments[4] : "", len(arguments) > 5 ? arguments[5] : "");
+    ledger.addParty(book, party);
+    persistence.save(book, data);
+    print("Tercero agregado: " + party.id + "  " + party.name
+    + "  (" + parties.typeName(party.type) + ", cuenta " + party.account + ")");
     return 0;
   }
-  panic(_uso("tercero listar | agregar | ver"));
+  panic(_usage("tercero listar | agregar | ver"));
   return 2;
 }
 
-fn _comandoAsiento(libro: map, argumentos: array, opciones: map, datos: string): int {
-  if (len(argumentos) == 0) {
-    panic(_uso("asiento <fecha> 'descripción' <cuenta>:<debe>:<haber> ..."));
+fn _entryCommand(book: map, arguments: array, options: map, data: string): int {
+  if (len(arguments) == 0) {
+    panic(_usage("asiento <fecha> 'descripción' <cuenta>:<debe>:<haber> ..."));
   }
-  let color = opciones.color == true;
-  if (argumentos[0] == "ver") {
-    if (len(argumentos) != 2) {
-      panic(_uso("asiento ver <id>"));
+  let color = options.color == true;
+  if (arguments[0] == "ver") {
+    if (len(arguments) != 2) {
+      panic(_usage("asiento ver <id>"));
     }
-    print(informes.comprobante(libro, argumentos[1], color));
+    print(reports.voucher(book, arguments[1], color));
     return 0;
   }
-  if (argumentos[0] == "anular") {
-    if (len(argumentos) < 2 || len(argumentos) > 3) {
-      panic(_uso("asiento anular <id> [fecha]"));
+  if (arguments[0] == "anular") {
+    if (len(arguments) < 2 || len(arguments) > 3) {
+      panic(_usage("asiento anular <id> [fecha]"));
     }
-    let reverso = contabilidad.anularAsiento(libro, argumentos[1]);
-    persistencia.guardar(libro, datos);
-    print("Asiento anulado con el contra-asiento " + reverso.id + ".");
+    let reversal = ledger.voidEntry(book, arguments[1]);
+    persistence.save(book, data);
+    print("Asiento anulado con el contra-asiento " + reversal.id + ".");
     return 0;
   }
-  var resto = argumentos;
-  if (argumentos[0] == "nuevo") {
-    resto = argumentos[1:];
+  var rest = arguments;
+  if (arguments[0] == "nuevo") {
+    rest = arguments[1:];
   }
-  if (len(resto) < 3) {
-    panic(_uso("asiento <fecha> 'descripción' <cuenta>:<debe>:<haber> ..."));
+  if (len(rest) < 3) {
+    panic(_usage("asiento <fecha> 'descripción' <cuenta>:<debe>:<haber> ..."));
   }
-  let lineas = [];
-  for texto in resto[2:] {
-    lineas[len(lineas)] = _lineaAsiento(texto);
+  let lines = [];
+  for text in rest[2:] {
+    lines[len(lines)] = _entryLine(text);
   }
-  let asiento = asientos.crear(resto[0], resto[1], _texto(opciones, "ref", ""), "manual", lineas);
-  let registrado = contabilidad.registrar(libro, asiento);
-  persistencia.guardar(libro, datos);
-  print("Asiento registrado: " + registrado.id + "  " + registrado.descripcion);
+  let entry = journal.create(rest[0], rest[1], _textOption(options, "ref", ""), "manual", lines);
+  let registered = ledger.register(book, entry);
+  persistence.save(book, data);
+  print("Asiento registrado: " + registered.id + "  " + registered.description);
   return 0;
 }
 
-fn _comandoFactura(libro: map, argumentos: array, opciones: map, datos: string): int {
-  if (len(argumentos) == 0) {
-    panic(_uso("factura venta|compra|listar|ver|cobrar|pagar|anular"));
+fn _invoiceCommand(book: map, arguments: array, options: map, data: string): int {
+  if (len(arguments) == 0) {
+    panic(_usage("factura venta|compra|listar|ver|cobrar|pagar|anular"));
   }
-  let color = opciones.color == true;
-  let rango = _rango(opciones);
-  let accion = argumentos[0];
-  if (accion == "listar") {
-    if (len(argumentos) > 2) {
-      panic(_uso("factura listar [venta|compra]"));
+  let color = options.color == true;
+  let period = _range(options);
+  let action = arguments[0];
+  if (action == "listar") {
+    if (len(arguments) > 2) {
+      panic(_usage("factura listar [venta|compra]"));
     }
-    print(informes.listaFacturas(libro, len(argumentos) == 2 ? argumentos[1] : "",
-    rango.desde, rango.hasta, color));
+    print(reports.invoiceList(book, len(arguments) == 2 ? arguments[1] : "",
+    period.from, period.to, color));
     return 0;
   }
-  if (accion == "ver") {
-    if (len(argumentos) != 2) {
-      panic(_uso("factura ver <id>"));
+  if (action == "ver") {
+    if (len(arguments) != 2) {
+      panic(_usage("factura ver <id>"));
     }
-    print(informes.facturaDetalle(libro, argumentos[1], color));
+    print(reports.invoiceDetail(book, arguments[1], color));
     return 0;
   }
-  if (accion == "anular") {
-    if (len(argumentos) < 2 || len(argumentos) > 3) {
-      panic(_uso("factura anular <id> [fecha]"));
+  if (action == "anular") {
+    if (len(arguments) < 2 || len(arguments) > 3) {
+      panic(_usage("factura anular <id> [fecha]"));
     }
-    let factura = facturas.anular(libro, argumentos[1], len(argumentos) > 2 ? argumentos[2] : "");
-    persistencia.guardar(libro, datos);
-    print("Factura anulada: " + factura.id + " (" + factura.estado + ")");
+    let invoice = invoices.voidInvoice(book, arguments[1], len(arguments) > 2 ? arguments[2] : "");
+    persistence.save(book, data);
+    print("Factura anulada: " + invoice.id + " (" + invoices.statusName(invoice.status) + ")");
     return 0;
   }
-  if (accion == "cobrar" || accion == "pagar") {
-    if (len(argumentos) < 3 || len(argumentos) > 5) {
-      panic(_uso("factura " + accion + " <id> <cuenta> [fecha] [importe]"));
+  if (action == "cobrar" || action == "pagar") {
+    if (len(arguments) < 3 || len(arguments) > 5) {
+      panic(_usage("factura " + action + " <id> <cuenta> [fecha] [importe]"));
     }
-    let fecha = len(argumentos) > 3 ? argumentos[3] : _hoy();
-    let importe = len(argumentos) > 4 ? argumentos[4] : "";
-    if (accion == "cobrar") {
-      facturas.cobrar(libro, argumentos[1], argumentos[2], fecha, importe);
+    let date = len(arguments) > 3 ? arguments[3] : _today();
+    let amount = len(arguments) > 4 ? arguments[4] : "";
+    if (action == "cobrar") {
+      invoices.collect(book, arguments[1], arguments[2], date, amount);
     } else {
-      facturas.pagar(libro, argumentos[1], argumentos[2], fecha, importe);
+      invoices.pay(book, arguments[1], arguments[2], date, amount);
     }
-    persistencia.guardar(libro, datos);
-    let factura = facturas.buscar(libro, argumentos[1]);
-    print("Factura " + factura.id + ": estado " + facturas.estadoActual(factura)
-    + ", pendiente " + dinero.formatear(facturas.pendiente(factura)));
+    persistence.save(book, data);
+    let invoice = invoices.find(book, arguments[1]);
+    print("Factura " + invoice.id + ": estado " + invoices.statusName(invoices.currentStatus(invoice))
+    + ", pendiente " + money.format(invoices.pending(invoice)));
     return 0;
   }
-  if (accion == "venta" || accion == "compra") {
-    if (len(argumentos) < 5) {
-      panic(_uso("factura " + accion
+  if (action == "venta" || action == "compra") {
+    if (len(arguments) < 5) {
+      panic(_usage("factura " + action
       + " <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ..."));
     }
-    let lineas = [];
-    for texto in argumentos[4:] {
-      lineas[len(lineas)] = _lineaFactura(texto);
+    let lines = [];
+    for text in arguments[4:] {
+      lines[len(lines)] = _invoiceLine(text);
     }
-    let factura = facturas.crear(accion, argumentos[1], argumentos[2], argumentos[3],
-    _texto(opciones, "vencimiento", ""), lineas, _texto(opciones, "notas", ""));
-    facturas.registrar(libro, factura);
-    persistencia.guardar(libro, datos);
-    print("Factura " + factura.id + " registrada. Subtotal: "
-    + dinero.formatear(factura.subtotal) + "  IVA: " + dinero.formatear(factura.impuesto)
-    + "  Total: " + dinero.formatear(factura.total) + "  Asiento: " + factura.asiento);
+    let invoice = invoices.create(action, arguments[1], arguments[2], arguments[3],
+    _textOption(options, "vencimiento", ""), lines, _textOption(options, "notas", ""));
+    invoices.register(book, invoice);
+    persistence.save(book, data);
+    print("Factura " + invoice.id + " registrada. Subtotal: "
+    + money.format(invoice.subtotal) + "  IVA: " + money.format(invoice.tax)
+    + "  Total: " + money.format(invoice.total) + "  Asiento: " + invoice.entry);
     return 0;
   }
-  panic(_uso("factura venta|compra|listar|ver|cobrar|pagar|anular"));
+  panic(_usage("factura venta|compra|listar|ver|cobrar|pagar|anular"));
   return 2;
 }
 
-fn _ejecutarConLibro(comando: string, argumentos: array, opciones: map, datos: string): int {
-  let libro = persistencia.cargar(datos);
-  let color = opciones.color == true;
-  let rango = _rango(opciones);
-  if (opciones.verbose == true) {
-    eprint("econova: libro " + datos + " · " + str(len(libro.asientos)) + " asientos · "
-    + str(len(libro.facturas)) + " facturas");
+fn _runWithBook(command: string, arguments: array, options: map, data: string): int {
+  let book = persistence.load(data);
+  let color = options.color == true;
+  let period = _range(options);
+  if (options.verbose == true) {
+    eprint("econova: libro " + data + " · " + str(len(book.entries)) + " asientos · "
+    + str(len(book.invoices)) + " facturas");
   }
-  if (comando == "resumen") {
-    print(informes.resumen(libro, rango.hasta, color));
+  if (command == "resumen") {
+    print(reports.summary(book, period.to, color));
     return 0;
   }
-  if (comando == "plan") {
-    print(informes.planCuentas(libro, color));
+  if (command == "plan") {
+    print(reports.chartOfAccounts(book, color));
     return 0;
   }
-  if (comando == "cuenta") {
-    return _comandoCuenta(libro, argumentos, opciones, datos);
+  if (command == "cuenta") {
+    return _accountCommand(book, arguments, options, data);
   }
-  if (comando == "tercero") {
-    return _comandoTercero(libro, argumentos, opciones, datos);
+  if (command == "tercero") {
+    return _partyCommand(book, arguments, options, data);
   }
-  if (comando == "terceros") {
-    print(informes.listaTerceros(libro, rango.hasta, color));
+  if (command == "terceros") {
+    print(reports.partyList(book, period.to, color));
     return 0;
   }
-  if (comando == "asiento") {
-    return _comandoAsiento(libro, argumentos, opciones, datos);
+  if (command == "asiento") {
+    return _entryCommand(book, arguments, options, data);
   }
-  if (comando == "factura") {
-    return _comandoFactura(libro, argumentos, opciones, datos);
+  if (command == "factura") {
+    return _invoiceCommand(book, arguments, options, data);
   }
-  if (comando == "diario") {
-    print(informes.diario(libro, rango.desde, rango.hasta, color));
+  if (command == "diario") {
+    print(reports.journalReport(book, period.from, period.to, color));
     return 0;
   }
-  if (comando == "mayor") {
-    if (len(argumentos) != 1) {
-      panic(_uso("mayor <cuenta>"));
+  if (command == "mayor") {
+    if (len(arguments) != 1) {
+      panic(_usage("mayor <cuenta>"));
     }
-    print(informes.mayor(libro, argumentos[0], rango.desde, rango.hasta, color));
+    print(reports.ledgerReport(book, arguments[0], period.from, period.to, color));
     return 0;
   }
-  if (comando == "balance") {
-    print(informes.balance(libro, rango.desde, rango.hasta, color));
+  if (command == "balance") {
+    print(reports.trialBalance(book, period.from, period.to, color));
     return 0;
   }
-  if (comando == "resultados") {
-    print(informes.resultados(libro, rango.desde, rango.hasta, color));
+  if (command == "resultados") {
+    print(reports.incomeStatement(book, period.from, period.to, color));
     return 0;
   }
-  if (comando == "situacion") {
-    print(informes.situacion(libro, rango.hasta, color));
+  if (command == "situacion") {
+    print(reports.position(book, period.to, color));
     return 0;
   }
-  if (comando == "iva") {
-    print(informes.iva(libro, rango.desde, rango.hasta, color));
+  if (command == "iva") {
+    print(reports.vatReport(book, period.from, period.to, color));
     return 0;
   }
-  if (comando == "cuenta-corriente") {
-    if (len(argumentos) != 1) {
-      panic(_uso("cuenta-corriente <id>"));
+  if (command == "cuenta-corriente") {
+    if (len(arguments) != 1) {
+      panic(_usage("cuenta-corriente <id>"));
     }
-    print(informes.cuentaCorriente(libro, argumentos[0], rango.desde, rango.hasta, color));
+    print(reports.accountCurrent(book, arguments[0], period.from, period.to, color));
     return 0;
   }
-  if (comando == "comprobante") {
-    if (len(argumentos) != 1) {
-      panic(_uso("comprobante <id>"));
+  if (command == "comprobante") {
+    if (len(arguments) != 1) {
+      panic(_usage("comprobante <id>"));
     }
-    print(informes.comprobante(libro, argumentos[0], color));
+    print(reports.voucher(book, arguments[0], color));
     return 0;
   }
-  if (comando == "cerrar") {
-    if (len(argumentos) < 1 || len(argumentos) > 2) {
-      panic(_uso("cerrar <año> [fecha]"));
+  if (command == "cerrar") {
+    if (len(arguments) < 1 || len(arguments) > 2) {
+      panic(_usage("cerrar <año> [fecha]"));
     }
-    let anio = int(argumentos[0]);
-    let resultado = contabilidad.cerrarEjercicio(libro, anio, len(argumentos) > 1 ? argumentos[1] : "");
-    persistencia.guardar(libro, datos);
-    var detalle = "";
-    if (len(resultado.asiento) > 0) {
-      detalle = "  Asiento: " + resultado.asiento;
+    let year = int(arguments[0]);
+    let result = ledger.closeYear(book, year, len(arguments) > 1 ? arguments[1] : "");
+    persistence.save(book, data);
+    var detail = "";
+    if (len(result.entry) > 0) {
+      detail = "  Asiento: " + result.entry;
     }
-    print("Ejercicio " + str(anio) + " cerrado. Resultado: "
-    + dinero.formatear(resultado.resultado) + detalle);
+    print("Ejercicio " + str(year) + " cerrado. Resultado: "
+    + money.format(result.result) + detail);
     return 0;
   }
-  if (comando == "exportar") {
-    if (len(argumentos) != 1) {
-      panic(_uso("exportar <archivo.csv>"));
+  if (command == "exportar") {
+    if (len(arguments) != 1) {
+      panic(_usage("exportar <archivo.csv>"));
     }
-    persistencia.guardarCsv(libro, argumentos[0]);
-    print("Exportados " + str(len(libro.asientos)) + " asientos a " + argumentos[0] + ".");
+    persistence.saveCsv(book, arguments[0]);
+    print("Exportados " + str(len(book.entries)) + " asientos a " + arguments[0] + ".");
     return 0;
   }
-  if (comando == "importar") {
-    if (len(argumentos) != 1) {
-      panic(_uso("importar <archivo.csv>"));
+  if (command == "importar") {
+    if (len(arguments) != 1) {
+      panic(_usage("importar <archivo.csv>"));
     }
-    if (!exists(argumentos[0])) {
-      panic(error("no existe el archivo '" + argumentos[0] + "'", 1));
+    if (!exists(arguments[0])) {
+      panic(error("no existe el archivo '" + arguments[0] + "'", 1));
     }
-    let cantidad = persistencia.importarCsv(libro, readText(argumentos[0]));
-    persistencia.guardar(libro, datos);
-    print("Importados " + str(cantidad) + " asientos desde " + argumentos[0] + ".");
+    let count = persistence.importCsv(book, readText(arguments[0]));
+    persistence.save(book, data);
+    print("Importados " + str(count) + " asientos desde " + arguments[0] + ".");
     return 0;
   }
-  panic(_uso("comando desconocido '" + comando + "'; use 'econova ayuda'"));
+  panic(_usage("comando desconocido '" + command + "'; use 'econova ayuda'"));
   return 2;
 }
 
-fn _resultadoProtegido(resultado: map): int {
-  if (!resultado.ok) {
-    let mensaje = str(resultado.error);
-    eprint("econova: " + mensaje);
-    if (resultado.error.code == 2 || mensaje.startsWith("uso: ")) {
+fn _protectedResult(result: map): int {
+  if (!result.ok) {
+    let message = str(result.error);
+    eprint("econova: " + message);
+    if (result.error.code == 2 || message.startsWith("uso: ")) {
       return 2;
     }
     return 1;
   }
-  return resultado.value;
+  return result.value;
 }
 
-fn ejecutar(argv: array): int {
-  let analizado = cli.parse(argv, spec());
-  if (analizado.help) {
-    print(ayuda());
+fn run(argv: array): int {
+  let parsed = cli.parse(argv, spec());
+  if (parsed.help) {
+    print(helpText());
     return 0;
   }
-  if (!analizado.ok) {
-    for mensaje in analizado.errors {
-      eprint("econova: " + mensaje);
+  if (!parsed.ok) {
+    for message in parsed.errors {
+      eprint("econova: " + message);
     }
     return 2;
   }
-  let comando = analizado.positionals[0] == nil ? "resumen" : analizado.positionals[0];
-  let argumentos = analizado.positionals[1] == nil ? [] : analizado.positionals[1];
-  let opciones = analizado.options;
-  if (comando == "ayuda" || comando == "help") {
-    print(ayuda());
+  let command = parsed.positionals[0] == nil ? "resumen" : parsed.positionals[0];
+  let arguments = parsed.positionals[1] == nil ? [] : parsed.positionals[1];
+  let options = parsed.options;
+  if (command == "ayuda" || command == "help") {
+    print(helpText());
     return 0;
   }
-  if (comando == "version") {
+  if (command == "version") {
     print("econova " + VERSION + "  ·  Oskel");
     return 0;
   }
-  if (comando == "demo") {
-    print(demo.texto(opciones.color == true));
+  if (command == "demo") {
+    print(demo.text(options.color == true));
     return 0;
   }
-  if (comando == "iniciar") {
-    return _resultadoProtegido(pcall(_iniciar, opciones));
+  if (command == "iniciar") {
+    return _protectedResult(pcall(_init, options));
   }
-  let datos = _texto(opciones, "datos", "datos/econova.json");
-  if (!exists(datos)) {
-    return _fallo("no hay libro en '" + datos + "'; ejecute 'econova iniciar'", 1);
+  let data = _textOption(options, "datos", "datos/econova.json");
+  if (!exists(data)) {
+    return _fail("no hay libro en '" + data + "'; ejecute 'econova iniciar'", 1);
   }
-  return _resultadoProtegido(pcall(_ejecutarConLibro, comando, argumentos, opciones, datos));
+  return _protectedResult(pcall(_runWithBook, command, arguments, options, data));
 }

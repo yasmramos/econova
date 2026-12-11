@@ -1,83 +1,81 @@
-// El libro de demostración: un estudio de consultoría y comercio en enero de
-// 2026. Es el comando `econova demo`, así que se imprime un juego completo de
-// informes sin tocar el disco.
+// Reproducible demo ledger: a consulting and retail business in January 2026.
 
-import econova.dinero as dinero;
-import econova.terceros as terceros;
-import econova.asientos as asientos;
-import econova.facturas as facturas;
-import econova.libro as contabilidad;
-import econova.informes as informes;
+import econova.money as money;
+import econova.parties as parties;
+import econova.journal as journal;
+import econova.invoices as invoices;
+import econova.ledger as ledger;
+import econova.reports as reports;
 
-fn libro(): map {
-  let l = contabilidad.nuevo(
-  contabilidad.empresaPorDefecto("Estudio Nova S.A.", "30-71234567-8", "$"));
+fn book(): map {
+  let l = ledger.newBook(
+  ledger.defaultCompany("Estudio Nova S.A.", "30-71234567-8", "$"));
 
-  contabilidad.agregarTercero(l,
-  terceros.crear("CLI001", "Andes SRL", terceros.TipoTercero.Cliente, "30-70111222-3", "1100"));
-  contabilidad.agregarTercero(l,
-  terceros.crear("CLI002", "Consumidor final", terceros.TipoTercero.Cliente, "", "1100"));
-  contabilidad.agregarTercero(l,
-  terceros.crear("PROV001", "Insumos del Sur SRL", terceros.TipoTercero.Proveedor,
+  ledger.addParty(l,
+  parties.create("CLI001", "Andes SRL", parties.PartyType.Customer, "30-70111222-3", "1100"));
+  ledger.addParty(l,
+  parties.create("CLI002", "Consumidor final", parties.PartyType.Customer, "", "1100"));
+  ledger.addParty(l,
+  parties.create("PROV001", "Insumos del Sur SRL", parties.PartyType.Supplier,
   "30-70999888-1", "2000"));
 
-  contabilidad.registrar(l, asientos.crear("2026-01-01", "Apertura de ejercicio", "AP-2026",
+  ledger.register(l, journal.create("2026-01-01", "Apertura de ejercicio", "AP-2026",
   "apertura", [
-  asientos.lineaDebe("1000", dinero.parse("50000.00")),
-  asientos.lineaDebe("1010", dinero.parse("120000.00")),
-  asientos.lineaDebe("1300", dinero.parse("30000.00")),
-  asientos.lineaHaber("3000", dinero.parse("200000.00")),
+  journal.debitLine("1000", money.parse("50000.00")),
+  journal.debitLine("1010", money.parse("120000.00")),
+  journal.debitLine("1300", money.parse("30000.00")),
+  journal.creditLine("3000", money.parse("200000.00")),
   ]));
 
-  facturas.registrar(l, facturas.crear("venta", "0001-2026", "CLI001", "2026-01-05", "",
-  [facturas.linea("Servicios de consultoría", "4100", "1", "25000.00", "21")], ""));
+  invoices.register(l, invoices.create("venta", "0001-2026", "CLI001", "2026-01-05", "",
+  [invoices.line("Servicios de consultoría", "4100", "1", "25000.00", "21")], ""));
 
-  facturas.registrar(l, facturas.crear("compra", "0001-2026", "PROV001", "2026-01-07", "",
-  [facturas.linea("Mercaderías para reventa", "1300", "1", "12000.00", "21")], ""));
+  invoices.register(l, invoices.create("compra", "0001-2026", "PROV001", "2026-01-07", "",
+  [invoices.line("Mercaderías para reventa", "1300", "1", "12000.00", "21")], ""));
 
-  facturas.cobrar(l, "V-0001-2026", "1010", "2026-01-10", "");
-  facturas.pagar(l, "C-0001-2026", "1010", "2026-01-12", "");
+  invoices.collect(l, "V-0001-2026", "1010", "2026-01-10", "");
+  invoices.pay(l, "C-0001-2026", "1010", "2026-01-12", "");
 
-  facturas.registrar(l, facturas.crear("venta", "0002-2026", "CLI002", "2026-01-15", "",
-  [facturas.linea("Venta de mostrador", "4000", "1", "5000.00", "21")], ""));
-  facturas.cobrar(l, "V-0002-2026", "1000", "2026-01-15", "");
+  invoices.register(l, invoices.create("venta", "0002-2026", "CLI002", "2026-01-15", "",
+  [invoices.line("Venta de mostrador", "4000", "1", "5000.00", "21")], ""));
+  invoices.collect(l, "V-0002-2026", "1000", "2026-01-15", "");
 
-  facturas.registrar(l, facturas.crear("venta", "0003-2026", "CLI001", "2026-01-20", "",
-  [facturas.linea("Consultoría de procesos", "4100", "1", "10000.00", "21")], ""));
+  invoices.register(l, invoices.create("venta", "0003-2026", "CLI001", "2026-01-20", "",
+  [invoices.line("Consultoría de procesos", "4100", "1", "10000.00", "21")], ""));
 
-  contabilidad.registrarSimple(l, "2026-01-25", "Sueldos de enero", "SUELDOS-01", "manual",
-  "5100", "2200", dinero.parse("8000.00"));
-  contabilidad.registrarSimple(l, "2026-01-28", "Pago de sueldos", "SUELDOS-01", "manual",
-  "2200", "1010", dinero.parse("8000.00"));
+  ledger.registerSimple(l, "2026-01-25", "Sueldos de enero", "SUELDOS-01", "manual",
+  "5100", "2200", money.parse("8000.00"));
+  ledger.registerSimple(l, "2026-01-28", "Pago de sueldos", "SUELDOS-01", "manual",
+  "2200", "1010", money.parse("8000.00"));
 
-  contabilidad.registrar(l, asientos.crear("2026-01-26", "Alquiler de oficina", "ALQ-01",
+  ledger.register(l, journal.create("2026-01-26", "Alquiler de oficina", "ALQ-01",
   "manual", [
-  asientos.lineaDebe("5200", dinero.parse("3000.00")),
-  asientos.lineaDebe("1200", dinero.parse("630.00")),
-  asientos.lineaHaber("1010", dinero.parse("3630.00")),
+  journal.debitLine("5200", money.parse("3000.00")),
+  journal.debitLine("1200", money.parse("630.00")),
+  journal.creditLine("1010", money.parse("3630.00")),
   ]));
 
-  contabilidad.registrar(l, asientos.crear("2026-01-27", "Servicios básicos", "SERV-01",
+  ledger.register(l, journal.create("2026-01-27", "Servicios básicos", "SERV-01",
   "manual", [
-  asientos.lineaDebe("5300", dinero.parse("1200.00")),
-  asientos.lineaDebe("1200", dinero.parse("252.00")),
-  asientos.lineaHaber("1010", dinero.parse("1452.00")),
+  journal.debitLine("5300", money.parse("1200.00")),
+  journal.debitLine("1200", money.parse("252.00")),
+  journal.creditLine("1010", money.parse("1452.00")),
   ]));
 
-  contabilidad.registrar(l, asientos.crear("2026-01-31", "Depreciación de equipos", "DEP-01",
+  ledger.register(l, journal.create("2026-01-31", "Depreciación de equipos", "DEP-01",
   "manual", [
-  asientos.lineaDebe("5500", dinero.parse("500.00")),
-  asientos.lineaHaber("1590", dinero.parse("500.00")),
+  journal.debitLine("5500", money.parse("500.00")),
+  journal.creditLine("1590", money.parse("500.00")),
   ]));
 
   return l;
 }
 
-fn texto(color: bool): string {
-  let l = libro();
-  return informes.resumen(l, "", color)
-  + "\n" + informes.balance(l, "", "", color)
-  + "\n" + informes.resultados(l, "", "", color)
-  + "\n" + informes.situacion(l, "", color)
-  + "\n" + informes.iva(l, "", "", color);
+fn text(color: bool): string {
+  let l = book();
+  return reports.summary(l, "", color)
+  + "\n" + reports.trialBalance(l, "", "", color)
+  + "\n" + reports.incomeStatement(l, "", "", color)
+  + "\n" + reports.position(l, "", color)
+  + "\n" + reports.vatReport(l, "", "", color);
 }
