@@ -47,31 +47,23 @@ docs/adr/                     architecture decision records
 
 ## Build and test
 
-Set the compiler and standard library explicitly when working outside an
-installed `oskel`/`oskelp`:
+The canonical test command is `oskelp test`:
 
 ```sh
-export OSKEL=/path/to/Oskel/build/oskel
-export OSKEL_STDLIB=/path/to/Oskel/std
 export OSKEL_MODULE_ROOT="$PWD/src"
+oskelp test
 ```
 
-Run the full suite through the project runner:
-
-```sh
-./run_tests.sh
-```
-
-The required project-manager path is:
-
-```sh
-OSKEL="$OSKEL" OSKEL_STDLIB="$OSKEL_STDLIB" OSKEL_MODULE_ROOT="$PWD/src" \
-  /path/to/Oskel/build/oskelp test
-```
+`oskelp` and `oskelc` must be on `PATH`. If you use an unpacked Oskel release,
+add its `bin` directory to `PATH`; if you use a local build, also set
+`OSKEL_STDLIB` or point `PATH` at the build directory. CI uses Oskel v0.7.0
+from the official release.
 
 Other useful commands:
 
 ```sh
+export OSKEL=/path/to/Oskel/build/oskel
+export OSKEL_STDLIB=/path/to/Oskel/std
 "$OSKEL" -c src/main.oskl
 "$OSKEL" src/main.oskl demo
 "$OSKEL" build src/main.oskl --mode hosted -o econova
@@ -86,6 +78,18 @@ oskelint --enable truthy-condition src/main.oskl src/econova/*.oskl tests/*.oskl
 ```
 
 The VM and the hosted native binary must produce byte-identical `demo` output.
+
+## CI/CD
+
+- `.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
+  format check, compile, lint, `oskelp test`, native build and VM/native demo
+  parity.
+- `.github/workflows/release.yml` runs on tags matching `v*`: it repeats the
+  tests, builds the Linux x86-64 binary, packages it with a checksum and
+  publishes a GitHub release.
+
+Do not add a separate test runner script; `oskelp test` is the supported entry
+point.
 
 ## Engineering conventions
 
@@ -109,7 +113,7 @@ The VM and the hosted native binary must produce byte-identical `demo` output.
 
 1. Read the relevant module and its test suite before editing.
 2. Preserve the Spanish UI and CLI contract; update tests for internal changes.
-3. Run `run_tests.sh`, `oskelp test`, lint and the native demo parity check.
+3. Run `oskelp test`, lint and the native demo parity check.
 4. Update `README.md` and the relevant ADR when behavior or architecture
    changes.
 5. Commit with a conventional message and update the open pull request. Do not
