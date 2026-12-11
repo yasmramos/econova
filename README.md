@@ -1,5 +1,8 @@
 # Econova
 
+[![CI](https://github.com/yasmramos/econova/actions/workflows/ci.yml/badge.svg)](https://github.com/yasmramos/econova/actions/workflows/ci.yml)
+[![Release](https://github.com/yasmramos/econova/actions/workflows/release.yml/badge.svg)](https://github.com/yasmramos/econova/actions/workflows/release.yml)
+
 **Sistema contable de partida doble escrito en [Oskel](https://github.com/yasmramos/Oskel).**
 
 Econova lleva el plan de cuentas, el diario, el mayor, los terceros, las
@@ -268,8 +271,8 @@ Servicio exento|4100|1|1000|0
 econova/
 ├── AGENTS.md                   instrucciones para agentes y colaboradores
 ├── oskel.toml                  manifiesto del paquete
-├── run_tests.sh                ejecuta las pruebas en la VM de Oskel
 ├── data/                       libro JSON por defecto (no versionado)
+├── .github/workflows/          CI y publicación de releases
 ├── docs/adr/                   decisiones de arquitectura
 ├── src/
 │   ├── main.oskl               punto de entrada
@@ -296,25 +299,38 @@ desarrollo están en [`AGENTS.md`](AGENTS.md), y la decisión se documenta en
 
 ## Pruebas
 
+La vía canónica es `oskelp test`:
+
 ```sh
-OSKEL=/ruta/a/Oskel/build/oskel ./run_tests.sh
+OSKEL_MODULE_ROOT="$PWD/src" oskelp test
 ```
 
-El script define `OSKEL_MODULE_ROOT=src`, busca `../Oskel/std` si no se definió
-`OSKEL_STDLIB` y ejecuta cada `tests/*_test.oskl`. Cada archivo es un programa
-completo: si termina con código 0, la suite pasó.
+`oskelp` debe estar en el `PATH` junto con `oskelc`. Si usa un toolchain local,
+exporte `OSKEL_STDLIB` o añada el prefijo de Oskel al `PATH`. La CI usa Oskel
+v0.7.0 desde su release oficial.
 
-También puede ejecutar una suite sola:
+Cada `tests/*_test.oskl` es un programa completo: si termina con código 0, la
+suite pasó. También puede ejecutar una suite sola:
 
 ```sh
 OSKEL_MODULE_ROOT=src OSKEL_STDLIB=/ruta/a/Oskel/std \
   /ruta/a/Oskel/build/oskel tests/ledger_test.oskl
 ```
 
-Con `oskelp`:
+## CI/CD
+
+- **CI** (`.github/workflows/ci.yml`): en cada push a `main` y en cada pull
+  request ejecuta formato, compilación, lint, `oskelp test`, build nativo y
+  comparación byte a byte del `demo` entre la VM y el binario.
+- **Release** (`.github/workflows/release.yml`): al publicar un tag `v*`
+  repite las pruebas, compila el binario Linux x86-64, genera un tar.gz con
+  checksum y crea la release de GitHub.
+
+Para publicar una versión:
 
 ```sh
-oskelp test
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 ## Persistencia y respaldo

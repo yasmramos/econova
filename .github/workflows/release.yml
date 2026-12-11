@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  OSKEL_VERSION: v0.7.0
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Oskel ${{ env.OSKEL_VERSION }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/yasmramos/Oskel/releases/download/${OSKEL_VERSION}"
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/oskel.tar.gz "${base}/oskel-linux-x64.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/SHA256SUMS "${base}/SHA256SUMS"
+          (cd /tmp && sha256sum --check --ignore-missing SHA256SUMS)
+          mkdir -p "$HOME/.oskel"
+          tar -xzf /tmp/oskel.tar.gz -C "$HOME/.oskel"
+          echo "$HOME/.oskel/bin" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: oskelp test
+
+      - name: Build and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          oskel build src/main.oskl --mode hosted -o econova
+          mkdir -p dist
+          cp econova dist/econova
+          cp README.md LICENSE dist/
+          archive="econova-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
+          tar -C dist -czf "$archive" .
+          sha256sum "$archive" > "$archive.sha256"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" econova-*.tar.gz econova-*.sha256 --clobber
+          else
+            gh release create "$TAG" econova-*.tar.gz econova-*.sha256 \
+              --title "Econova $TAG" --generate-notes
+          fi
