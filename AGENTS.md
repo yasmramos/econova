@@ -1,0 +1,116 @@
+# AGENTS.md — Econova
+
+Econova is a double-entry accounting system written in Oskel. It keeps an
+exact-decimal ledger, chart of accounts, third parties, VAT invoices and
+payments, period closing, text reports and JSON/CSV persistence.
+
+## Language policy
+
+The project deliberately separates the implementation language from the user
+interface language:
+
+- Source code, module names, file names, identifiers, comments, tests,
+  `AGENTS.md` and ADRs are written in **English**.
+- The user-facing interface stays in **Spanish**: CLI command and option names,
+  help text, report titles, status labels, error messages and the money format
+  `1.234,56`.
+- Do not translate Spanish UI strings unless the product language changes.
+- Internal values are English (`asset`, `debit`, `sale`, `paid`, `opening`).
+  Render them in Spanish through the existing mapping functions:
+  `accounts.typeName`, `accounts.sideName`, `invoices.typeName`,
+  `invoices.statusName` and `journal.typeName`.
+- Spanish input aliases (`activo`, `deudora`, `venta`, `pendiente`, `apertura`,
+  etc.) are accepted for compatibility and convenience; keep them working.
+- Demo data, test fixtures and accounting descriptions may stay in Spanish
+  because they are domain content, not code.
+
+The rationale and consequences are recorded in
+`docs/adr/0001-english-code-spanish-ui.md`.
+
+## Layout
+
+```text
+src/main.oskl                 entry point
+src/econova/money.oskl        exact BigDecimal money and Spanish formatting
+src/econova/accounts.oskl     account types, sides, chart of accounts
+src/econova/parties.oskl      customers, suppliers and control accounts
+src/econova/journal.oskl      journal entry construction, validation and IDs
+src/econova/ledger.oskl       balances, reports data, closing, book container
+src/econova/invoices.oskl     sales/purchase invoices, VAT, payments, reversals
+src/econova/reports.oskl      Spanish text reports
+src/econova/persistence.oskl  JSON and CSV persistence
+src/econova/demo.oskl         reproducible demo ledger
+src/econova/cli.oskl          Spanish command-line interface
+tests/*_test.oskl             nine standalone test suites
+docs/adr/                     architecture decision records
+```
+
+## Build and test
+
+Set the compiler and standard library explicitly when working outside an
+installed `oskel`/`oskelp`:
+
+```sh
+export OSKEL=/path/to/Oskel/build/oskel
+export OSKEL_STDLIB=/path/to/Oskel/std
+export OSKEL_MODULE_ROOT="$PWD/src"
+```
+
+Run the full suite through the project runner:
+
+```sh
+./run_tests.sh
+```
+
+The required project-manager path is:
+
+```sh
+OSKEL="$OSKEL" OSKEL_STDLIB="$OSKEL_STDLIB" OSKEL_MODULE_ROOT="$PWD/src" \
+  /path/to/Oskel/build/oskelp test
+```
+
+Other useful commands:
+
+```sh
+"$OSKEL" -c src/main.oskl
+"$OSKEL" src/main.oskl demo
+"$OSKEL" build src/main.oskl --mode hosted -o econova
+./econova demo
+```
+
+Formatting and linting use the Oskel tools when available:
+
+```sh
+oskel-fmt src/main.oskl src/econova/*.oskl tests/*.oskl
+oskelint --enable truthy-condition src/main.oskl src/econova/*.oskl tests/*.oskl
+```
+
+The VM and the hosted native binary must produce byte-identical `demo` output.
+
+## Engineering conventions
+
+- Money is `BigDecimal` with two decimals and `HALF_UP` rounding. Never use a
+  `double` for monetary amounts. Invoice quantities use three decimals.
+- Every journal entry must balance, use postable accounts and respect closed
+  periods. Do not bypass `journal.validate` or `ledger.register`.
+- Persisted JSON keys and enum-like values are English. Amounts are stored as
+  decimal text. The schema is documented in `README.md`.
+- New internal status or type values need a Spanish mapping function and tests.
+- Add comments only for non-obvious invariants, workarounds or accounting
+  rules. Do not narrate the code or the change history.
+- Avoid parameter names that shadow Oskel builtins (`type`, `round`, `args`);
+  use names such as `accountType`, `invoiceType` or `roundTo`.
+- Keep module boundaries: `money` and `journal` know nothing about invoices or
+  the CLI; `ledger` only knows accounts, parties and entries; `invoices`
+  composes entries; `reports` only reads the book; `cli` is the only layer that
+  touches files and standard output.
+
+## Change workflow
+
+1. Read the relevant module and its test suite before editing.
+2. Preserve the Spanish UI and CLI contract; update tests for internal changes.
+3. Run `run_tests.sh`, `oskelp test`, lint and the native demo parity check.
+4. Update `README.md` and the relevant ADR when behavior or architecture
+   changes.
+5. Commit with a conventional message and update the open pull request. Do not
+   push directly to `main`.

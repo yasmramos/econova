@@ -8,18 +8,18 @@ import econova.ledger as ledger;
 import econova.reports as reports;
 
 fn book(): map {
-  let l = ledger.newBook(
+  let ledgerBook = ledger.newBook(
   ledger.defaultCompany("Estudio Nova S.A.", "30-71234567-8", "$"));
 
-  ledger.addParty(l,
+  ledger.addParty(ledgerBook,
   parties.create("CLI001", "Andes SRL", parties.PartyType.Customer, "30-70111222-3", "1100"));
-  ledger.addParty(l,
+  ledger.addParty(ledgerBook,
   parties.create("CLI002", "Consumidor final", parties.PartyType.Customer, "", "1100"));
-  ledger.addParty(l,
+  ledger.addParty(ledgerBook,
   parties.create("PROV001", "Insumos del Sur SRL", parties.PartyType.Supplier,
   "30-70999888-1", "2000"));
 
-  ledger.register(l, journal.create("2026-01-01", "Apertura de ejercicio", "AP-2026",
+  ledger.register(ledgerBook, journal.create("2026-01-01", "Apertura de ejercicio", "AP-2026",
   "apertura", [
   journal.debitLine("1000", money.parse("50000.00")),
   journal.debitLine("1010", money.parse("120000.00")),
@@ -27,55 +27,55 @@ fn book(): map {
   journal.creditLine("3000", money.parse("200000.00")),
   ]));
 
-  invoices.register(l, invoices.create("venta", "0001-2026", "CLI001", "2026-01-05", "",
+  invoices.register(ledgerBook, invoices.create("venta", "0001-2026", "CLI001", "2026-01-05", "",
   [invoices.line("Servicios de consultoría", "4100", "1", "25000.00", "21")], ""));
 
-  invoices.register(l, invoices.create("compra", "0001-2026", "PROV001", "2026-01-07", "",
+  invoices.register(ledgerBook, invoices.create("compra", "0001-2026", "PROV001", "2026-01-07", "",
   [invoices.line("Mercaderías para reventa", "1300", "1", "12000.00", "21")], ""));
 
-  invoices.collect(l, "V-0001-2026", "1010", "2026-01-10", "");
-  invoices.pay(l, "C-0001-2026", "1010", "2026-01-12", "");
+  invoices.collect(ledgerBook, "V-0001-2026", "1010", "2026-01-10", "");
+  invoices.pay(ledgerBook, "C-0001-2026", "1010", "2026-01-12", "");
 
-  invoices.register(l, invoices.create("venta", "0002-2026", "CLI002", "2026-01-15", "",
+  invoices.register(ledgerBook, invoices.create("venta", "0002-2026", "CLI002", "2026-01-15", "",
   [invoices.line("Venta de mostrador", "4000", "1", "5000.00", "21")], ""));
-  invoices.collect(l, "V-0002-2026", "1000", "2026-01-15", "");
+  invoices.collect(ledgerBook, "V-0002-2026", "1000", "2026-01-15", "");
 
-  invoices.register(l, invoices.create("venta", "0003-2026", "CLI001", "2026-01-20", "",
+  invoices.register(ledgerBook, invoices.create("venta", "0003-2026", "CLI001", "2026-01-20", "",
   [invoices.line("Consultoría de procesos", "4100", "1", "10000.00", "21")], ""));
 
-  ledger.registerSimple(l, "2026-01-25", "Sueldos de enero", "SUELDOS-01", "manual",
+  ledger.registerSimple(ledgerBook, "2026-01-25", "Sueldos de enero", "SUELDOS-01", "manual",
   "5100", "2200", money.parse("8000.00"));
-  ledger.registerSimple(l, "2026-01-28", "Pago de sueldos", "SUELDOS-01", "manual",
+  ledger.registerSimple(ledgerBook, "2026-01-28", "Pago de sueldos", "SUELDOS-01", "manual",
   "2200", "1010", money.parse("8000.00"));
 
-  ledger.register(l, journal.create("2026-01-26", "Alquiler de oficina", "ALQ-01",
+  ledger.register(ledgerBook, journal.create("2026-01-26", "Alquiler de oficina", "ALQ-01",
   "manual", [
   journal.debitLine("5200", money.parse("3000.00")),
   journal.debitLine("1200", money.parse("630.00")),
   journal.creditLine("1010", money.parse("3630.00")),
   ]));
 
-  ledger.register(l, journal.create("2026-01-27", "Servicios básicos", "SERV-01",
+  ledger.register(ledgerBook, journal.create("2026-01-27", "Servicios básicos", "SERV-01",
   "manual", [
   journal.debitLine("5300", money.parse("1200.00")),
   journal.debitLine("1200", money.parse("252.00")),
   journal.creditLine("1010", money.parse("1452.00")),
   ]));
 
-  ledger.register(l, journal.create("2026-01-31", "Depreciación de equipos", "DEP-01",
+  ledger.register(ledgerBook, journal.create("2026-01-31", "Depreciación de equipos", "DEP-01",
   "manual", [
   journal.debitLine("5500", money.parse("500.00")),
   journal.creditLine("1590", money.parse("500.00")),
   ]));
 
-  return l;
+  return ledgerBook;
 }
 
 fn text(color: bool): string {
-  let l = book();
-  return reports.summary(l, "", color)
-  + "\n" + reports.trialBalance(l, "", "", color)
-  + "\n" + reports.incomeStatement(l, "", "", color)
-  + "\n" + reports.position(l, "", color)
-  + "\n" + reports.vatReport(l, "", "", color);
+  let ledgerBook = book();
+  return reports.summary(ledgerBook, "", color)
+  + "\n" + reports.trialBalance(ledgerBook, "", "", color)
+  + "\n" + reports.incomeStatement(ledgerBook, "", "", color)
+  + "\n" + reports.position(ledgerBook, "", color)
+  + "\n" + reports.vatReport(ledgerBook, "", "", color);
 }
