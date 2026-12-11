@@ -6,3 +6,9 @@ build/
 .openhands/
 
 /econova
+
+dist/
+demo-vm.txt
+demo-native.txt
+econova-*.tar.gz
+econova-*.sha256

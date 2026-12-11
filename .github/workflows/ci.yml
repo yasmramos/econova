@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OSKEL_VERSION: v0.7.0
+
+jobs:
+  test:
+    name: Lint, test and native parity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Oskel ${{ env.OSKEL_VERSION }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/yasmramos/Oskel/releases/download/${OSKEL_VERSION}"
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/oskel.tar.gz "${base}/oskel-linux-x64.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/SHA256SUMS "${base}/SHA256SUMS"
+          (cd /tmp && sha256sum --check --ignore-missing SHA256SUMS)
+          mkdir -p "$HOME/.oskel"
+          tar -xzf /tmp/oskel.tar.gz -C "$HOME/.oskel"
+          echo "$HOME/.oskel/bin" >> "$GITHUB_PATH"
+
+      - name: Check formatting
+        run: oskel-fmt --check src/main.oskl src/econova/*.oskl tests/*.oskl
+
+      - name: Compile
+        run: oskelp check
+
+      - name: Lint
+        run: oskelint --enable truthy-condition src/main.oskl src/econova/*.oskl tests/*.oskl
+
+      - name: Test
+        run: oskelp test
+
+      - name: Build native binary
+        run: oskel build src/main.oskl --mode hosted -o econova
+
+      - name: Verify VM/native demo parity
+        run: |
+          set -euo pipefail
+          oskel src/main.oskl demo > demo-vm.txt
+          ./econova demo > demo-native.txt
+          diff -u demo-vm.txt demo-native.txt
+
+      - name: Upload native binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: econova-linux-x86_64
+          path: econova
+          if-no-files-found: error
