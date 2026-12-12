@@ -15,11 +15,15 @@ fn tabIndex(name: string): int {
   if (name == "comprobantes" || name == "contabilidad") {
     return 1;
   }
-  if (name == "facturas") {
+  if (name == "clasificador" || name == "cuentas"
+  || name == "clasificador-de-cuentas") {
     return 2;
   }
-  if (name == "terceros") {
+  if (name == "facturas") {
     return 3;
+  }
+  if (name == "terceros") {
+    return 4;
   }
   return 0;
 }

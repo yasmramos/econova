@@ -16,6 +16,7 @@ assertEq(text.contains("ECONOVA"), true);
 assertEq(text.contains("Dashboard"), true);
 assertEq(text.contains("Contabilidad"), true);
 assertEq(text.contains("Comprobantes de Operaciones"), true);
+assertEq(text.contains("Clasificador de Cuentas"), true);
 assertEq(text.contains("Facturas"), true);
 assertEq(text.contains("Cuadra"), true);
 
@@ -38,6 +39,7 @@ for command in accountingClosed {
   }
 }
 assertEq(accountingClosedText.contains("Comprobantes de Operaciones"), false);
+assertEq(accountingClosedText.contains("Clasificador de Cuentas"), false);
 
 accountingX = 0;
 accountingY = 0;
@@ -70,6 +72,30 @@ for command in journalCommands {
   }
 }
 assertEq(journalText.contains("Apertura de ejercicio"), true);
+
+var classifierX = 0;
+var classifierY = 0;
+for command in journalCommands {
+  if (command.kind == "text" && command.text == "Clasificador de Cuentas") {
+    classifierX = command.x + command.w / 2;
+    classifierY = command.y + command.h / 2;
+  }
+}
+assert(classifierX > 0);
+assert(ui.click(root, classifierX, classifierY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let classifierCommands = ui.commands(root);
+var classifierText = "";
+for command in classifierCommands {
+  if (command.kind == "text") {
+    classifierText = classifierText + command.text + "\n";
+  }
+}
+assertEq(classifierText.contains("Plan de cuentas del ejercicio"), true);
+assertEq(classifierText.contains("1000"), true);
+assertEq(classifierText.contains("Caja"), true);
+assertEq(classifierText.contains("Activo"), true);
+assertEq(classifierText.contains("deudora"), true);
 
 var tabX = 0;
 var tabY = 0;

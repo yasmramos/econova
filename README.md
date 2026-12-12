@@ -137,10 +137,14 @@ The window has a collapsible sidebar with this navigation:
 
 - **Dashboard**: treasury, receivables, payables, VAT, result and balance-sheet
   position, plus a treasury trend chart.
-- **Contabilidad** with the **Comprobantes de Operaciones** submenu: every
-  journal entry with date, description, type, amount and status, plus the
-  selected entry's debit and credit lines. Click **Contabilidad** to expand or
-  collapse the submenu.
+- **Contabilidad** with two submenus:
+  - **Comprobantes de Operaciones**: every journal entry with date,
+    description, type, amount and status, plus the selected entry's debit and
+    credit lines.
+  - **Clasificador de Cuentas**: the chart of accounts with code, name, type,
+    normal side and current balance, grouped by account type.
+
+  Click **Contabilidad** to expand or collapse its submenus.
 - **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
   filters and a detail card for the selected invoice.
 - **Terceros**: customers and suppliers with their closing balance.
@@ -151,19 +155,24 @@ again. The active item is highlighted in blue.
 | Dashboard | Contabilidad · Comprobantes |
 | --- | --- |
 | ![Dashboard](docs/screenshots/dashboard-dashboard.png) | ![Comprobantes de Operaciones](docs/screenshots/dashboard-comprobantes.png) |
-| **Facturas** | **Terceros** |
-| ![Facturas](docs/screenshots/dashboard-facturas.png) | ![Terceros](docs/screenshots/dashboard-terceros.png) |
-| **Detalle de factura** | **Sidebar colapsado** |
-| ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) | ![Sidebar colapsado](docs/screenshots/dashboard-sidebar-colapsado.png) |
+| **Clasificador de Cuentas** | **Facturas** |
+| ![Clasificador de Cuentas](docs/screenshots/dashboard-clasificador-cuentas.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) |
+| **Terceros** | **Detalle de factura** |
+| ![Terceros](docs/screenshots/dashboard-terceros.png) | ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) |
+
+**Sidebar colapsado**
+
+![Sidebar colapsado](docs/screenshots/dashboard-sidebar-colapsado.png)
 
 The screenshots are rendered from the native widget tree by Oskel's headless
 renderer; the SDL3/Skia window paints the same tree. They are not browser or
 WebAssembly captures.
 
 The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
-`--tab dashboard|comprobantes|facturas|terceros`, `--datos <path>` to load a
-saved book, `--frames <n>` to bound the loop and `--dump` to print the display
-list as JSON (useful for headless rendering and tests).
+`--tab dashboard|comprobantes|clasificador|facturas|terceros`,
+`--datos <path>` to load a saved book, `--frames <n>` to bound the loop and
+`--dump` to print the display list as JSON (useful for headless rendering and
+tests).
 
 An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
 point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
