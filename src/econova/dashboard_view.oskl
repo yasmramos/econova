@@ -5,6 +5,7 @@
 
 import std.ui as ui;
 import std.ui.layout as layout;
+import econova.accounts as accounts;
 import econova.demo as demo;
 import econova.invoices as invoices;
 import econova.journal as journal;
@@ -131,6 +132,9 @@ fn navLabel(index: int): string {
       return "Comprobantes de Operaciones";
     }
     if (index == 2) {
+      return "Clasificador de Cuentas";
+    }
+    if (index == 3) {
       return "Facturas";
     }
     return "Terceros";
@@ -142,6 +146,9 @@ fn navLabel(index: int): string {
     return "CO";
   }
   if (index == 2) {
+    return "CC";
+  }
+  if (index == 3) {
     return "F";
   }
   return "T";
@@ -203,9 +210,10 @@ fn sidebarContent(): any {
   let items = [navButton(0), accountingRow()];
   if (accountingOpen) {
     items[len(items)] = submenuItem(navButton(1));
+    items[len(items)] = submenuItem(navButton(2));
   }
-  items[len(items)] = navButton(2);
   items[len(items)] = navButton(3);
+  items[len(items)] = navButton(4);
   let nav = layout.FlexLayout(layout.Direction.COLUMN, items).withGap(6);
   let footer = ui.Text(sidebarCollapsed ? "0.7" : "Oskel 0.7.0", 10)
   .withColor(headerMuted);
@@ -389,13 +397,13 @@ fn summaryTab(includeChart: bool): any {
   ]);
   let chart = card("Tesorería · enero 2026", chartContent);
   let right = ui.Column(12, [vatCard(), positionCard()]);
-  if (viewWidth < 760) {
-    return ui.Column(12, [chart, right]);
-  }
-  return layout.FlexLayout(layout.Direction.ROW, [
+  let content = viewWidth < 760
+  ? ui.Column(12, [chart, right])
+  : layout.FlexLayout(layout.Direction.ROW, [
   chart.withFlex(2, 1, -1),
   right.withFlex(1, 1, -1),
   ]).withGap(16);
+  return ui.Column(16, [kpis(), resultStrip(), content]);
 }
 
 fn journalRows(): array {
@@ -466,6 +474,50 @@ fn journalTab(): any {
   ui.Text("Asientos registrados en el libro diario.", 11).withColor(muted),
   ui.Scroll(300, journalTable),
   detail,
+  ]));
+}
+
+fn naturalBalance(account: any): any {
+  let balance = ledger.accountBalance(book, account.code, "");
+  return account.side == "credit" ? money.negate(balance) : balance;
+}
+
+fn accountRows(): array {
+  let rows = [];
+  for account in book.accounts {
+    rows[len(rows)] = [
+    account.code,
+    account.name,
+    accounts.typeName(account.type),
+    accounts.sideName(account.side),
+    amount(naturalBalance(account)),
+    ];
+  }
+  return rows;
+}
+
+fn accountTypeSummary(): string {
+  var counts = [0, 0, 0, 0, 0];
+  for account in book.accounts {
+    counts[account.type] = counts[account.type] + 1;
+  }
+  return "Activo " + str(counts[0]) + " · Pasivo " + str(counts[1])
+  + " · Patrimonio " + str(counts[2]) + " · Ingreso " + str(counts[3])
+  + " · Gasto " + str(counts[4]);
+}
+
+fn accountsTab(): any {
+  let table = ui.Table(
+  ["Código", "Cuenta", "Tipo", "Naturaleza", "Saldo"], accountRows())
+  .withColumnWeights([1, 4, 2, 2, 2])
+  .withAlignments(["left", "left", "left", "left", "right"])
+  .withSize(11)
+  .withRowHeight(24);
+  return card("Clasificador de Cuentas", ui.Column(10, [
+  ui.Text("Plan de cuentas del ejercicio, ordenado por código.", 11)
+  .withColor(muted),
+  ui.Text(accountTypeSummary(), 11).withColor(accent),
+  ui.Scroll(430, table),
   ]));
 }
 
@@ -618,16 +670,14 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   if (selectedTab < 0) {
     selectedTab = 0;
   }
-  if (selectedTab >= 4) {
-    selectedTab = 3;
+  if (selectedTab >= 5) {
+    selectedTab = 4;
   }
-  tabContents = [summaryTab(includeChart), journalTab(), invoicesTab(),
-  partiesTab()];
+  tabContents = [summaryTab(includeChart), journalTab(), accountsTab(),
+  invoicesTab(), partiesTab()];
   contentArea = ui.Column(0, [tabContents[selectedTab]]);
   let body = ui.Column(16, [
   header(),
-  kpis(),
-  resultStrip(),
   contentArea,
   footer(),
   ]);
