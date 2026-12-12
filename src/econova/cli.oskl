@@ -10,6 +10,7 @@ import econova.journal as journal;
 import econova.invoices as invoices;
 import econova.ledger as ledger;
 import econova.reports as reports;
+import econova.history as history;
 import econova.persistence as persistence;
 import econova.demo as demo;
 
@@ -102,6 +103,7 @@ fn helpText(): string {
   + "  terceros                 Mayor auxiliar de terceros.\n"
   + "  cuenta-corriente <id>    Movimientos de un tercero.\n"
   + "  comprobante <id>         Detalle de un asiento.\n"
+  + "  historico [año]          Fichero histórico de tres ejercicios.\n"
   + "  cerrar <año> [fecha]     Cierra el ejercicio contra resultados acumulados.\n"
   + "  exportar <archivo.csv>   Exporta el diario a CSV.\n"
   + "  importar <archivo.csv>   Importa asientos desde CSV.\n"
@@ -486,6 +488,14 @@ fn _runWithBook(command: string, arguments: array, options: map, data: string): 
       panic(_usage("comprobante <id>"));
     }
     print(reports.voucher(book, arguments[0], color));
+    return 0;
+  }
+  if (command == "historico") {
+    if (len(arguments) > 1) {
+      panic(_usage("historico [año]"));
+    }
+    let endYear = len(arguments) == 1 ? int(arguments[0]) : history.currentYear();
+    print(history.report(book, endYear, color));
     return 0;
   }
   if (command == "cerrar") {

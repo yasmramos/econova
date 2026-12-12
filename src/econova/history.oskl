@@ -1,0 +1,72 @@
+// Historical file viewer: posted vouchers from the last three fiscal years.
+
+import std.datetime;
+import econova.ledger as ledger;
+import econova.money as money;
+import econova.reports as reports;
+
+const HISTORY_YEARS = 3;
+
+fn currentYear(): int {
+  return datetime.today().year;
+}
+
+fn window(endYear: int): map {
+  let start = endYear - HISTORY_YEARS + 1;
+  return {
+    from: str(start) + "-01-01",
+    to: str(endYear) + "-12-31",
+    label: str(start) + "-" + str(endYear),
+    startYear: start,
+    endYear: endYear,
+  };
+}
+
+// Posted entries only: drafts are not part of the historical file.
+fn entries(book: map, endYear: int): array {
+  let range = window(endYear);
+  return ledger.sortedEntries(book, range.from, range.to);
+}
+
+fn summary(book: map, endYear: int): map {
+  let range = window(endYear);
+  let found = entries(book, endYear);
+  var debit = money.zero();
+  var credit = money.zero();
+  var voided = 0;
+  for entry in found {
+    if (entry.voided == true) {
+      voided = voided + 1;
+    }
+    for item in entry.lines {
+      debit = debit.add(item.debit);
+      credit = credit.add(item.credit);
+    }
+  }
+  return {
+    from: range.from,
+    to: range.to,
+    label: range.label,
+    entries: len(found),
+    voided: voided,
+    debit: debit.setScale(2, "HALF_UP"),
+    credit: credit.setScale(2, "HALF_UP"),
+  };
+}
+
+fn voucherLabel(entry: any): string {
+  if (entry.number != nil && int(entry.number) > 0) {
+    return "#" + str(int(entry.number)).padStart(6, "0");
+  }
+  return entry.id;
+}
+
+fn report(book: map, endYear: int, color: bool): string {
+  let data = summary(book, endYear);
+  let intro = "Fichero histórico " + data.label + "\n"
+  + "Comprobantes posteados: " + str(data.entries)
+  + "    Anulados: " + str(data.voided) + "\n"
+  + "Debe: " + money.format(data.debit)
+  + "    Haber: " + money.format(data.credit) + "\n\n";
+  return intro + reports.journalReport(book, data.from, data.to, color);
+}

@@ -1,0 +1,42 @@
+import econova.demo as demo;
+import econova.history as history;
+import econova.journal as journal;
+import econova.ledger as ledger;
+import econova.money as money;
+
+let book = demo.book();
+let range = history.window(2026);
+assertEq(range.from, "2024-01-01");
+assertEq(range.to, "2026-12-31");
+assertEq(range.label, "2024-2026");
+
+let entries = history.entries(book, 2026);
+assert(len(entries) > 0);
+assertEq(len(entries), len(ledger.sortedEntries(book, range.from, range.to)));
+for entry in entries {
+  assertEq(entry.posted, true);
+  assert(entry.date >= range.from && entry.date <= range.to);
+}
+
+let data = history.summary(book, 2026);
+assertEq(data.entries, len(entries));
+assertEq(money.equal(data.debit, data.credit), true);
+assertEq(data.voided, 0);
+
+let before = len(entries);
+let draft = journal.create("2026-12-01", "Borrador histórico", "", "manual", [
+journal.debitLine("1010", money.parse("1.00")),
+journal.creditLine("3000", money.parse("1.00")),
+]);
+_ = ledger.saveDraft(book, draft);
+assertEq(len(history.entries(book, 2026)), before);
+
+let text = history.report(book, 2026, false);
+assertEq(text.contains("Fichero histórico 2024-2026"), true);
+assertEq(text.contains("Libro diario"), true);
+assertEq(text.contains("Apertura de ejercicio"), true);
+
+let older = history.report(book, 2024, false);
+assertEq(older.contains("Fichero histórico 2022-2024"), true);
+
+print("history_test: ok");
