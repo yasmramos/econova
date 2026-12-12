@@ -141,9 +141,17 @@ The window has three tabs:
   filters and a detail card for the selected invoice.
 - **Terceros**: customers and suppliers with their closing balance.
 
+| Resumen | Facturas | Terceros |
+| --- | --- | --- |
+| ![Resumen](docs/screenshots/dashboard-resumen.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) | ![Terceros](docs/screenshots/dashboard-terceros.png) |
+
+The screenshots are rendered from the native display list (`--dump`) by Oskel's
+headless renderer; `std.ui.window` paints the same tree in the desktop window.
+
 The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
-`--tab resumen|facturas|terceros`, `--datos <path>` to load a saved book and
-`--frames <n>` to bound the loop (useful for a headless smoke test).
+`--tab resumen|facturas|terceros`, `--datos <path>` to load a saved book,
+`--frames <n>` to bound the loop and `--dump` to print the display list as
+JSON (useful for headless rendering and tests).
 
 An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
 point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.

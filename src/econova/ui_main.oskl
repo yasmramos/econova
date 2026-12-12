@@ -4,6 +4,8 @@
 // accounting core and the widget tree are portable; `std.ui.window` owns the
 // SDL3 window, the Skia renderer and the event loop.
 
+import std.json as json;
+import std.ui as ui;
 import std.ui.window as ui_window;
 import econova.dashboard_view as dashboard;
 import econova.demo as demo;
@@ -41,6 +43,16 @@ while (index < len(argv)) {
 
 let book = dataPath == "" ? demo.book() : persistence.load(dataPath);
 let root = dashboard.buildDashboard(book, true, tab);
-let presented = ui_window.run("Econova · Panel contable", root,
-dashboard.WIDTH, dashboard.HEIGHT, frames);
-print("econova ui: presented " + str(presented) + " frame(s)");
+if (len(argv) > 0 && argv[0] == "--dump") {
+  ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+  print(json.stringify({
+    "width": dashboard.WIDTH,
+    "height": dashboard.HEIGHT,
+    "background": root.background,
+    "commands": ui.commands(root),
+  }));
+} else {
+  let presented = ui_window.run("Econova · Panel contable", root,
+  dashboard.WIDTH, dashboard.HEIGHT, frames);
+  print("econova ui: presented " + str(presented) + " frame(s)");
+}
