@@ -141,12 +141,14 @@ The window has three tabs:
   filters and a detail card for the selected invoice.
 - **Terceros**: customers and suppliers with their closing balance.
 
-| Resumen | Facturas | Terceros |
-| --- | --- | --- |
-| ![Resumen](docs/screenshots/dashboard-resumen.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) | ![Terceros](docs/screenshots/dashboard-terceros.png) |
+| Resumen | Facturas |
+| --- | --- |
+| ![Resumen](docs/screenshots/dashboard-resumen.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) |
+| **Terceros** | **Detalle de factura** |
+| ![Terceros](docs/screenshots/dashboard-terceros.png) | ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) |
 
-The screenshots are rendered from the native display list (`--dump`) by Oskel's
-headless renderer; `std.ui.window` paints the same tree in the desktop window.
+The screenshots are captured from the native SDL3/Skia window (`make dashboard`),
+not from a browser or WebAssembly build.
 
 The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
 `--tab resumen|facturas|terceros`, `--datos <path>` to load a saved book,
