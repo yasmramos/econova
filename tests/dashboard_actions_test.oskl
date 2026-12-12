@@ -29,6 +29,21 @@ fn typeInto(placeholder: string, value: string): bool {
   return false;
 }
 
+fn replaceLast(oldText: string, value: string): bool {
+  var target = nil;
+  for command in ui.commands(root) {
+    if (command.kind == "text" && command.text == oldText) {
+      target = command;
+    }
+  }
+  if (target == nil) {
+    return false;
+  }
+  _ = ui.click(root, target.x + target.w / 2, target.y + target.h / 2);
+  _ = ui.selectAllFocused(root);
+  return ui.insertText(root, value);
+}
+
 fn pageText(): string {
   var text = "";
   for command in ui.commands(root) {
@@ -72,6 +87,18 @@ for entry in saved.entries {
 }
 assertEq(savedEntry, true);
 
+// Edit and delete the new account.
+assert(clickText("Editar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Editar cuenta"), true);
+assertEq(replaceLast("Terrenos", "Terrenos editados"), true);
+assert(clickText("Guardar cuenta"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Terrenos editados"), true);
+assert(clickText("Eliminar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Terrenos editados"), false);
+
 // A duplicate code keeps the form open and explains the problem.
 assert(clickText("+ Nueva cuenta"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
@@ -83,5 +110,31 @@ assertEq(pageText().contains("Ya existe una cuenta con el código 1000."), true)
 assert(clickText("Cancelar"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
 assertEq(pageText().contains("Ya existe una cuenta con el código 1000."), false);
+
+// A used account cannot be deleted.
+_ = clickText("1000");
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(clickText("Eliminar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("No se puede eliminar"), true);
+
+// Edit a visible two-line entry, then void the replacement.
+assert(clickText("Comprobantes de Operaciones"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+_ = clickText("Sueldos de enero");
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(clickText("Editar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Editar comprobante"), true);
+assertEq(replaceLast("Sueldos de enero", "Sueldos de enero ajustados"), true);
+assert(clickText("Registrar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Sueldos de enero ajustados"), true);
+assertEq(pageText().contains("Anulada"), true);
+_ = clickText("Sueldos de enero ajustados");
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(clickText("Anular"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Anulada"), true);
 
 print("dashboard_actions_test: ok");

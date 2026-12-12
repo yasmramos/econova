@@ -64,6 +64,14 @@ var entryDebitSelect: any = nil;
 var entryCreditSelect: any = nil;
 var entryAmountField: any = nil;
 var entryErrorText: any = nil;
+var accountEditCode = "";
+var selectedAccountCode = "";
+var accountDetailTitle: any = nil;
+var accountDetailMeta: any = nil;
+var accountActionError: any = nil;
+var selectedEntryIndex = -1;
+var entryEditId = "";
+var journalActionError: any = nil;
 var rootWindow: any = nil;
 var chartEnabled = true;
 var dataPath = "";
@@ -491,11 +499,40 @@ fn openAccountForm(): void {
   if (accountModal == nil) {
     return;
   }
+  accountEditCode = "";
+  accountModal.title = "Nueva cuenta";
+  accountCodeField.withDisabled(false);
   resetField(accountCodeField, "");
   resetField(accountNameField, "");
   accountTypeSelect.selected = 0;
   accountSideSelect.selected = 0;
   accountPostable.checked = true;
+  accountErrorText.content = "";
+  accountModal.show();
+  layoutRoot();
+}
+
+fn openAccountEdit(code: string): void {
+  if (accountModal == nil) {
+    return;
+  }
+  if (len(code) == 0) {
+    accountActionError.content = "Seleccione una cuenta para editar.";
+    layoutRoot();
+    return;
+  }
+  let account = book.byCode[code];
+  if (account == nil) {
+    return;
+  }
+  accountEditCode = code;
+  accountModal.title = "Editar cuenta";
+  accountCodeField.withDisabled(true);
+  resetField(accountCodeField, account.code);
+  resetField(accountNameField, account.name);
+  accountTypeSelect.selected = account.type;
+  accountSideSelect.selected = account.side == "debit" ? 0 : 1;
+  accountPostable.checked = account.postable;
   accountErrorText.content = "";
   accountModal.show();
   layoutRoot();
@@ -521,18 +558,90 @@ fn saveAccountForm(): void {
     layoutRoot();
     return;
   }
-  if (book.byCode[code] != nil) {
-    accountErrorText.content = "Ya existe una cuenta con el código " + code + ".";
-    layoutRoot();
-    return;
-  }
   let accountType = accounts.parseType(
   accountTypeSelect.options[accountTypeSelect.selected]);
   let side = accountSideSelect.selected == 0 ? "debit" : "credit";
-  ledger.addAccount(book, accounts.createWithSide(code, name, accountType,
-  side, accountPostable.checked));
+  if (len(accountEditCode) > 0) {
+    let account = book.byCode[accountEditCode];
+    if (account == nil) {
+      accountErrorText.content = "La cuenta ya no existe.";
+      layoutRoot();
+      return;
+    }
+    account.name = name;
+    account.type = accountType;
+    account.side = side;
+    account.postable = accountPostable.checked;
+    accounts.validate(account);
+  } else {
+    if (book.byCode[code] != nil) {
+      accountErrorText.content = "Ya existe una cuenta con el código " + code + ".";
+      layoutRoot();
+      return;
+    }
+    ledger.addAccount(book, accounts.createWithSide(code, name, accountType,
+    side, accountPostable.checked));
+  }
   persistMutation();
+  selectedAccountCode = len(accountEditCode) > 0 ? accountEditCode : code;
   closeAccountForm();
+  refreshAfterMutation(2);
+}
+
+fn accountInUse(code: string): bool {
+  for entry in book.entries {
+    for item in entry.lines {
+      if (item.account == code) {
+        return true;
+      }
+    }
+  }
+  for party in book.parties {
+    if (party.account == code) {
+      return true;
+    }
+  }
+  for invoice in book.invoices {
+    for item in invoice.lines {
+      if (item.account == code) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+fn deleteSelectedAccount(): void {
+  if (len(selectedAccountCode) == 0) {
+    accountActionError.content = "Seleccione una cuenta para eliminar.";
+    layoutRoot();
+    return;
+  }
+  let account = book.byCode[selectedAccountCode];
+  if (account == nil) {
+    accountActionError.content = "La cuenta ya no existe.";
+    layoutRoot();
+    return;
+  }
+  if (accountInUse(selectedAccountCode)) {
+    accountActionError.content = "No se puede eliminar: la cuenta tiene movimientos o terceros asociados.";
+    layoutRoot();
+    return;
+  }
+  let remaining = [];
+  for value in book.accounts {
+    if (value.code != selectedAccountCode) {
+      remaining[len(remaining)] = value;
+    }
+  }
+  book.accounts = remaining;
+  let byCode = {};
+  for value in remaining {
+    byCode[value.code] = value;
+  }
+  book.byCode = byCode;
+  selectedAccountCode = "";
+  persistMutation();
   refreshAfterMutation(2);
 }
 
@@ -540,6 +649,8 @@ fn openEntryForm(): void {
   if (entryModal == nil) {
     return;
   }
+  entryEditId = "";
+  entryModal.title = "Nuevo comprobante";
   resetField(entryDateField, "2026-01-31");
   resetField(entryDescriptionField, "");
   resetField(entryReferenceField, "");
@@ -559,6 +670,91 @@ fn closeEntryForm(): void {
     entryModal.hide();
     layoutRoot();
   }
+}
+
+fn optionIndex(options: array, code: string): int {
+  var index = 0;
+  while (index < len(options)) {
+    if (optionCode(options[index]) == code) {
+      return index;
+    }
+    index = index + 1;
+  }
+  return -1;
+}
+
+fn openEntryEdit(index: int): void {
+  if (entryModal == nil) {
+    return;
+  }
+  if (index < 0 || index >= len(journalEntries)) {
+    journalActionError.content = "Seleccione un comprobante para editar.";
+    layoutRoot();
+    return;
+  }
+  let entry = journalEntries[index];
+  if (entry.voided == true) {
+    journalActionError.content = "El comprobante ya está anulado.";
+    layoutRoot();
+    return;
+  }
+  if (len(entry.lines) != 2) {
+    journalActionError.content = "Sólo se editan comprobantes de dos líneas; use Anular para el resto.";
+    layoutRoot();
+    return;
+  }
+  var debitCode = "";
+  var creditCode = "";
+  var value = money.zero();
+  for item in entry.lines {
+    if (money.isPositive(item.debit)) {
+      debitCode = item.account;
+      value = item.debit;
+    }
+    if (money.isPositive(item.credit)) {
+      creditCode = item.account;
+      value = item.credit;
+    }
+  }
+  let options = postableAccountOptions();
+  entryDebitSelect.options = options;
+  entryCreditSelect.options = options;
+  let debitIndex = optionIndex(options, debitCode);
+  let creditIndex = optionIndex(options, creditCode);
+  if (debitIndex < 0 || creditIndex < 0) {
+    journalActionError.content = "El comprobante usa una cuenta que ya no es imputable.";
+    layoutRoot();
+    return;
+  }
+  entryEditId = entry.id;
+  entryModal.title = "Editar comprobante";
+  resetField(entryDateField, entry.date);
+  resetField(entryDescriptionField, entry.description);
+  resetField(entryReferenceField, entry.reference);
+  resetField(entryAmountField, money.formatPlain(value));
+  entryDebitSelect.selected = debitIndex;
+  entryCreditSelect.selected = creditIndex;
+  entryErrorText.content = "";
+  entryModal.show();
+  layoutRoot();
+}
+
+fn voidSelectedEntry(): void {
+  if (selectedEntryIndex < 0 || selectedEntryIndex >= len(journalEntries)) {
+    journalActionError.content = "Seleccione un comprobante para anular.";
+    layoutRoot();
+    return;
+  }
+  let entry = journalEntries[selectedEntryIndex];
+  if (entry.voided == true) {
+    journalActionError.content = "El comprobante ya está anulado.";
+    layoutRoot();
+    return;
+  }
+  _ = ledger.voidEntry(book, entry.id);
+  persistMutation();
+  selectedEntryIndex = -1;
+  refreshAfterMutation(1);
 }
 
 fn saveEntryForm(): void {
@@ -603,12 +799,23 @@ fn saveEntryForm(): void {
     layoutRoot();
     return;
   }
+  if (len(entryEditId) > 0) {
+    let original = ledger.findEntry(book, entryEditId);
+    if (original == nil || original.voided == true) {
+      entryErrorText.content = "El comprobante original ya no se puede editar.";
+      layoutRoot();
+      return;
+    }
+  }
   let entry = journal.create(date, description,
   entryReferenceField.value.trim(), "manual", [
   journal.debitLine(debit, parsed.value),
   journal.creditLine(credit, parsed.value),
   ]);
   _ = ledger.register(book, entry);
+  if (len(entryEditId) > 0) {
+    _ = ledger.voidEntry(book, entryEditId);
+  }
   persistMutation();
   closeEntryForm();
   refreshAfterMutation(1);
@@ -719,10 +926,13 @@ fn showJournalEntry(index: int): void {
     return;
   }
   let entry = journalEntries[index];
+  selectedEntryIndex = index;
   journalDetailTitle.content = entry.id + " · " + journal.typeName(entry.type);
   journalDetailMeta.content = longDate(entry.date) + " · " + entry.description
-  + (len(entry.reference) == 0 ? "" : " · " + entry.reference);
+  + (len(entry.reference) == 0 ? "" : " · " + entry.reference)
+  + (entry.voided == true ? " · Anulada" : "");
   journalDetailTable.rows = journalLineRows(entry);
+  journalActionError.content = "";
 }
 
 fn journalTab(): any {
@@ -730,6 +940,7 @@ fn journalTab(): any {
   journalDetailMeta = ui.Text("Haga clic en una fila para ver sus líneas.", 11)
   .withColor(muted)
   .withWrap();
+  journalActionError = ui.Text("", 11).withColor(danger).withWrap();
   journalDetailTable = ui.Table(
   ["Cuenta", "Debe", "Haber", "Tercero", "Documento"], [])
   .withColumnWeights([3, 1, 1, 1, 1])
@@ -743,9 +954,14 @@ fn journalTab(): any {
   .withAlignments(["left", "left", "left", "left", "right", "center"])
   .withSize(11)
   .withRowHeight(24);
+  let edit = ui.Button("Editar", () => openEntryEdit(selectedEntryIndex));
+  let voidButton = ui.Button("Anular", () => voidSelectedEntry())
+  .withStyle(danger, surface);
   let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
   journalDetailTitle,
   journalDetailMeta,
+  journalActionError,
+  ui.Row(8, [edit, voidButton]),
   journalDetailTable,
   ])).withRadius(8);
   return card("Comprobantes de Operaciones", ui.Column(10, [
@@ -785,19 +1001,65 @@ fn accountTypeSummary(): string {
   + " · Gasto " + str(counts[4]);
 }
 
+fn showAccount(index: int): void {
+  if (index < 0 || index >= len(book.accounts)) {
+    return;
+  }
+  let account = book.accounts[index];
+  selectedAccountCode = account.code;
+  accountDetailTitle.content = account.code + " · " + account.name;
+  accountDetailMeta.content = accounts.typeName(account.type) + " · "
+  + accounts.sideName(account.side) + " · "
+  + (account.postable ? "Imputable" : "Agrupadora") + " · "
+  + amount(naturalBalance(account));
+  accountActionError.content = "";
+}
+
+fn restoreAccountSelection(): void {
+  if (len(selectedAccountCode) == 0) {
+    return;
+  }
+  var index = 0;
+  while (index < len(book.accounts)) {
+    if (book.accounts[index].code == selectedAccountCode) {
+      showAccount(index);
+      return;
+    }
+    index = index + 1;
+  }
+  selectedAccountCode = "";
+}
+
 fn accountsTab(): any {
+  accountDetailTitle = ui.Text("Seleccione una cuenta", 15).withColor(ink);
+  accountDetailMeta = ui.Text("Haga clic en una fila para ver y editar la cuenta.",
+  11).withColor(muted).withWrap();
+  accountActionError = ui.Text("", 11).withColor(danger).withWrap();
   let table = ui.Table(
   ["Código", "Cuenta", "Tipo", "Naturaleza", "Saldo"], accountRows())
+  .withSelectable((index: int) => showAccount(index))
   .withColumnWeights([1, 4, 2, 2, 2])
   .withAlignments(["left", "left", "left", "left", "right"])
   .withSize(11)
   .withRowHeight(24);
-  return card("Clasificador de Cuentas", ui.Column(10, [
+  let edit = ui.Button("Editar", () => openAccountEdit(selectedAccountCode));
+  let remove = ui.Button("Eliminar", () => deleteSelectedAccount())
+  .withStyle(danger, surface);
+  let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
+  accountDetailTitle,
+  accountDetailMeta,
+  accountActionError,
+  ui.Row(8, [edit, remove]),
+  ])).withRadius(8);
+  let content = ui.Column(10, [
   sectionHeader("Plan de cuentas del ejercicio, ordenado por código.",
   primaryButton("+ Nueva cuenta", () => openAccountForm())),
   ui.Text(accountTypeSummary(), 11).withColor(accent),
-  ui.Scroll(430, table),
-  ]));
+  ui.Scroll(330, table),
+  detail,
+  ]);
+  restoreAccountSelection();
+  return card("Clasificador de Cuentas", content);
 }
 
 fn invoiceRows(kind: int): array {

@@ -143,10 +143,14 @@ The window has a collapsible sidebar with this navigation:
   - **Comprobantes de Operaciones**: every journal entry with date,
     description, type, amount and status, plus the selected entry's debit and
     credit lines. **+ Nuevo comprobante** opens a form that posts a balanced
-    two-line manual entry.
+    two-line manual entry. Selecting an entry enables **Editar** (a correcting
+    entry that voids the original) and **Anular** (the accounting-safe
+    deletion, which posts a reversal instead of removing history).
   - **Clasificador de Cuentas**: the chart of accounts with code, name, type,
     normal side and current balance, grouped by account type.
     **+ Nueva cuenta** opens a form to add a postable or grouping account.
+    Selecting an account enables **Editar** and **Eliminar**; an account with
+    movements or associated parties cannot be deleted.
 
   Click **Contabilidad** to expand or collapse its submenus.
 - **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
