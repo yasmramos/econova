@@ -24,11 +24,12 @@ jobs:
         run: |
           set -euo pipefail
           base="https://github.com/yasmramos/Oskel/releases/download/${OSKEL_VERSION}"
-          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/oskel.tar.gz "${base}/oskel-linux-x64.tar.gz"
+          archive="oskel-linux-x64.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${archive}" "${base}/${archive}"
           curl -fsSL --retry 3 --retry-delay 2 -o /tmp/SHA256SUMS "${base}/SHA256SUMS"
           (cd /tmp && sha256sum --check --ignore-missing SHA256SUMS)
           mkdir -p "$HOME/.oskel"
-          tar -xzf /tmp/oskel.tar.gz -C "$HOME/.oskel"
+          tar -xzf "/tmp/${archive}" -C "$HOME/.oskel"
           echo "$HOME/.oskel/bin" >> "$GITHUB_PATH"
 
       - name: Test

@@ -61,7 +61,7 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   (export and import).
 - **Spanish CLI**, stable exit codes and the money format `1.234,56`.
 - **Tests** for money, accounts, journal, ledger, invoices, reports,
-  persistence, demo and CLI.
+  persistence, demo, CLI and the dashboard data/UI tree.
 
 ## Requirements
 
@@ -120,15 +120,54 @@ The resulting binary is called `econova` and is ignored by git. VM output and
 native binary output can be compared with `diff`; for `demo` they are
 identical.
 
+### Desktop dashboard
+
+Econova includes a **native** desktop dashboard. The widget tree is pure
+`std.ui`; `std.ui.window` owns the SDL3 window, the Skia renderer and the
+event loop. There is no browser or WebAssembly step.
+
+```sh
+make dashboard        # opens the window with the demo book
+make dashboard-check  # headless widget-tree check
+make dashboard-smoke  # native window, one frame, SDL dummy driver
+make dashboard-native # builds the econova-ui binary
+```
+
+The window has three tabs:
+
+- **Resumen**: treasury, receivables, payables, VAT, result and balance-sheet
+  position, plus a treasury trend chart.
+- **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
+  filters and a detail card for the selected invoice.
+- **Terceros**: customers and suppliers with their closing balance.
+
+| Resumen | Facturas | Terceros |
+| --- | --- | --- |
+| ![Resumen](docs/screenshots/dashboard-resumen.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) | ![Terceros](docs/screenshots/dashboard-terceros.png) |
+
+The screenshots are rendered from the native display list (`--dump`) by Oskel's
+headless renderer; `std.ui.window` paints the same tree in the desktop window.
+
+The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
+`--tab resumen|facturas|terceros`, `--datos <path>` to load a saved book,
+`--frames <n>` to bound the loop and `--dump` to print the display list as
+JSON (useful for headless rendering and tests).
+
+An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
+point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
+
 ### Shortcuts
 
 ```sh
-make demo          # demo book
-make test          # the nine suites through oskelp
-make check         # compile check
-make fmt           # oskel-fmt over src/ and tests/
-make lint          # oskelint with the truthy-condition rule
-make ci            # format check, compile, lint and tests
+make demo            # demo book
+make test            # the eleven suites through oskelp
+make check           # compile check for the CLI and the native dashboard
+make fmt             # oskel-fmt over src/ and tests/
+make lint            # oskelint with the truthy-condition rule
+make dashboard       # native dashboard window
+make dashboard-check # headless dashboard widget-tree check
+make dashboard-smoke # native window one-frame smoke test
+make ci              # format check, compile, lint and tests
 ```
 
 ## First steps

@@ -1,0 +1,58 @@
+// The Econova native desktop entry point.
+//
+// Run it with `oskel src/econova/ui_main.oskl` (or `make dashboard`). The
+// accounting core and the widget tree are portable; `std.ui.window` owns the
+// SDL3 window, the Skia renderer and the event loop.
+
+import std.json as json;
+import std.ui as ui;
+import std.ui.window as ui_window;
+import econova.dashboard_view as dashboard;
+import econova.demo as demo;
+import econova.persistence as persistence;
+
+fn tabIndex(name: string): int {
+  if (name == "facturas") {
+    return 1;
+  }
+  if (name == "terceros") {
+    return 2;
+  }
+  return 0;
+}
+
+let argv = args();
+var frames = 0;
+var tab = 0;
+var dataPath = "";
+var index = 0;
+while (index < len(argv)) {
+  if (argv[index] == "--frames" && index + 1 < len(argv)) {
+    frames = int(argv[index + 1]);
+    index = index + 2;
+  } else if (argv[index] == "--tab" && index + 1 < len(argv)) {
+    tab = tabIndex(argv[index + 1]);
+    index = index + 2;
+  } else if (argv[index] == "--datos" && index + 1 < len(argv)) {
+    dataPath = argv[index + 1];
+    index = index + 2;
+  } else {
+    index = index + 1;
+  }
+}
+
+let book = dataPath == "" ? demo.book() : persistence.load(dataPath);
+let root = dashboard.buildDashboard(book, true, tab);
+if (len(argv) > 0 && argv[0] == "--dump") {
+  ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+  print(json.stringify({
+    "width": dashboard.WIDTH,
+    "height": dashboard.HEIGHT,
+    "background": root.background,
+    "commands": ui.commands(root),
+  }));
+} else {
+  let presented = ui_window.run("Econova · Panel contable", root,
+  dashboard.WIDTH, dashboard.HEIGHT, frames);
+  print("econova ui: presented " + str(presented) + " frame(s)");
+}

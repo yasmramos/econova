@@ -48,7 +48,9 @@ src/econova/reports.oskl      Spanish text reports
 src/econova/persistence.oskl  JSON and CSV persistence
 src/econova/demo.oskl         reproducible demo ledger
 src/econova/cli.oskl          Spanish command-line interface
-tests/*_test.oskl             nine standalone test suites
+src/econova/dashboard_view.oskl  native dashboard widget tree
+src/econova/ui_main.oskl      native SDL3/Skia dashboard entry point
+tests/*_test.oskl             eleven standalone test suites
 docs/adr/                     architecture decision records
 ```
 
@@ -75,6 +77,8 @@ export OSKEL_STDLIB=/path/to/Oskel/std
 "$OSKEL" src/main.oskl demo
 "$OSKEL" build src/main.oskl --mode hosted -o econova
 ./econova demo
+"$OSKEL" src/econova/ui_main.oskl          # native dashboard window
+SDL_VIDEODRIVER=dummy "$OSKEL" src/econova/ui_main.oskl --frames 1
 ```
 
 Formatting and linting use the Oskel tools when available:
