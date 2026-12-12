@@ -48,6 +48,10 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   generates its journal entry automatically.
 - **Receipts and payments**: full or partial, with `pendiente`/`pagada` status,
   a treasury entry and a recalculated outstanding balance.
+- **Draft and posting workflow**: new manual entries start as `Borrador` and
+  do not affect balances or reports. `Postear` validates the entry, assigns a
+  consecutive number and moves it to the ledger. Drafts can be edited or
+  deleted; posted entries can only be voided with a reversing entry.
 - **Voiding with a reversing entry**: nothing is deleted; the reversal is
   recorded and the original stays marked as voided.
 - **Year-end closing**: zeroes income and expenses and transfers the result to
@@ -141,11 +145,14 @@ The window has a collapsible sidebar with this navigation:
   repeated in the other sections.
 - **Contabilidad** with two submenus:
   - **Comprobantes de Operaciones**: every journal entry with date,
-    description, type, amount and status, plus the selected entry's debit and
-    credit lines. **+ Nuevo comprobante** opens a form that posts a balanced
-    two-line manual entry. Selecting an entry enables **Editar** (a correcting
-    entry that voids the original) and **Anular** (the accounting-safe
-    deletion, which posts a reversal instead of removing history).
+    voucher number, description, type, amount and status (`Borrador`,
+    `Posteada` or `Anulada`), plus the selected entry's debit and credit
+    lines. **+ Nuevo comprobante** opens a form that saves a balanced
+    two-line draft. A draft exposes **Editar**, **Postear** and **Eliminar**;
+    posting assigns the consecutive number and moves it to the ledger.
+    A posted entry exposes **Editar** (a correcting entry that voids the
+    original) and **Anular** (the accounting-safe deletion, which posts a
+    reversal instead of removing history).
   - **Clasificador de Cuentas**: the chart of accounts with code, name, type,
     normal side and current balance, grouped by account type.
     **+ Nueva cuenta** opens a form to add a postable or grouping account.
@@ -169,6 +176,10 @@ again. The active item is highlighted in blue.
 | ![Terceros](docs/screenshots/dashboard-terceros.png) | ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) |
 | **Nueva cuenta** | **Nuevo comprobante** |
 | ![Nueva cuenta](docs/screenshots/dashboard-nueva-cuenta.png) | ![Nuevo comprobante](docs/screenshots/dashboard-nuevo-comprobante.png) |
+| **Detalle de cuenta** | **Borrador seleccionado** |
+| ![Detalle de cuenta](docs/screenshots/dashboard-cuenta-detalle.png) | ![Borrador seleccionado](docs/screenshots/dashboard-comprobante-borrador.png) |
+| **Comprobante posteado** | |
+| ![Comprobante posteado](docs/screenshots/dashboard-comprobante-detalle.png) | |
 
 **Sidebar colapsado**
 
@@ -192,7 +203,7 @@ point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
 
 ```sh
 make demo            # demo book
-make test            # the twelve suites through oskelp
+make test            # the thirteen suites through oskelp
 make check           # compile check for the CLI and the native dashboard
 make fmt             # oskel-fmt over src/ and tests/
 make lint            # oskelint with the truthy-condition rule
@@ -225,6 +236,11 @@ make ci              # format check, compile, lint and tests
 "$OSKEL" src/main.oskl asiento 2026-01-31 "Sueldos de enero" \
   5100:8000: 2200::8000
 
+# Capture a draft, then post it to the ledger.
+"$OSKEL" src/main.oskl asiento borrador 2026-01-31 "Provisión" \
+  5100:1000: 2200::1000
+"$OSKEL" src/main.oskl asiento postear <id>
+
 # Fiscal-year reports.
 "$OSKEL" src/main.oskl balance --ejercicio 2026
 "$OSKEL" src/main.oskl resultados --ejercicio 2026
@@ -249,9 +265,12 @@ work with another file.
 | `tercero listar` | Lists customers and suppliers with their balance. |
 | `tercero agregar <id> <name> <type> [tax-id] [account]` | Adds a third party. |
 | `tercero ver <id>` | Account current for one third party. |
-| `asiento <date> 'description' <line> ...` | Records a manual journal entry. |
+| `asiento <date> 'description' <line> ...` | Records a manual entry directly in the ledger. |
+| `asiento borrador <date> 'description' <line> ...` | Captures a draft without posting it. |
+| `asiento postear <id>` | Posts a draft and assigns its consecutive number. |
+| `asiento eliminar <id>` | Deletes a draft that has not been posted. |
 | `asiento ver <id>` | Voucher for one journal entry. |
-| `asiento anular <id> [date]` | Voids an entry with a reversing entry. |
+| `asiento anular <id> [date]` | Voids a posted entry with a reversing entry. |
 | `factura venta <number> <party> <date> <line> ...` | Sales invoice. |
 | `factura compra <number> <party> <date> <line> ...` | Purchase invoice. |
 | `factura listar [venta\|compra]` | Lists invoices. |
@@ -336,9 +355,33 @@ accepted: `1.234,56`, `1234.56`, `1234,56`, `$ 1.234,56`.
   that date. The fiscal year is closed and accepts no more entries. Closed
   years show their income statement accounts at zero and the result inside
   equity.
-- **Voiding**: a journal entry or invoice is voided with a reversing entry; the
-  original and the reversal stay in the journal and offset each other in the
-  balances.
+- **Posting**: a new manual entry is a draft. Drafts are excluded from account
+  balances, trial balance, reports and party balances. Posting validates the
+  entry and the open fiscal year, assigns the next consecutive number and
+  includes it in the ledger. A posted entry cannot be deleted; use a reversing
+  entry instead.
+- **Voiding**: a posted journal entry or invoice is voided with a reversing
+  entry; the original and the reversal stay in the journal and offset each
+  other in the balances.
+
+## Regulatory alignment
+
+`docs/regulations/Resolucion-340-2004.pdf` is the Cuban Ministry of Finance and
+Prices Resolution 340/2004, which regulates the adaptation of accounting and
+financial systems to the Cuban Accounting Standards.
+
+Implemented in Econova:
+
+- automatic balancing when a voucher is captured;
+- draft capture, posting and a historical journal;
+- consecutive numbering assigned at posting;
+- no deletion of accounts with movements;
+- no deletion of posted vouchers (they are voided with a reversal);
+- closed fiscal years reject new entries;
+- annual closing blocked while drafts remain.
+
+Still pending from the resolution: monthly closing, explicit report page
+numbering and print dates, and a dedicated three-year historical viewer.
 
 ## Project structure
 
@@ -419,7 +462,7 @@ The whole book lives in one readable JSON file:
   "version": 1,
   "company": {"name": "Mi PyME SRL", "taxId": "30-12345678-9", "currency": "$"},
   "accounts": [{"code": "1000", "name": "Caja", "type": "asset", "side": "debit", "postable": true}],
-  "entries": [{"id": "A-...", "date": "2026-01-05", "type": "sale", "lines": [{"account": "1100", "debit": "30250.00", "credit": "0.00"}]}]
+  "entries": [{"id": "A-...", "number": 1, "posted": true, "date": "2026-01-05", "type": "sale", "lines": [{"account": "1100", "debit": "30250.00", "credit": "0.00"}]}]
 }
 ```
 
