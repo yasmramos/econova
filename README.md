@@ -133,34 +133,37 @@ make dashboard-smoke  # native window, one frame, SDL dummy driver
 make dashboard-native # builds the econova-ui binary
 ```
 
-The window has a collapsible sidebar with three sections:
+The window has a collapsible sidebar with this navigation:
 
-- **Resumen**: treasury, receivables, payables, VAT, result and balance-sheet
+- **Dashboard**: treasury, receivables, payables, VAT, result and balance-sheet
   position, plus a treasury trend chart.
+- **Contabilidad** with the **Comprobantes de Operaciones** submenu: every
+  journal entry with date, description, type, amount and status, plus the
+  selected entry's debit and credit lines. Click **Contabilidad** to expand or
+  collapse the submenu.
 - **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
   filters and a detail card for the selected invoice.
 - **Terceros**: customers and suppliers with their closing balance.
 
 Use the `«` button to collapse the sidebar to an icon rail and `»` to expand it
-again. The active section is highlighted in blue.
+again. The active item is highlighted in blue.
 
-| Resumen | Facturas |
+| Dashboard | Contabilidad · Comprobantes |
 | --- | --- |
-| ![Resumen](docs/screenshots/dashboard-resumen.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) |
-| **Terceros** | **Detalle de factura** |
-| ![Terceros](docs/screenshots/dashboard-terceros.png) | ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) |
+| ![Dashboard](docs/screenshots/dashboard-dashboard.png) | ![Comprobantes de Operaciones](docs/screenshots/dashboard-comprobantes.png) |
+| **Facturas** | **Terceros** |
+| ![Facturas](docs/screenshots/dashboard-facturas.png) | ![Terceros](docs/screenshots/dashboard-terceros.png) |
+| **Detalle de factura** | **Sidebar colapsado** |
+| ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) | ![Sidebar colapsado](docs/screenshots/dashboard-sidebar-colapsado.png) |
 
-**Sidebar colapsado**
-
-![Sidebar colapsado](docs/screenshots/dashboard-sidebar-colapsado.png)
-
-The screenshots are captured from the native SDL3/Skia window (`make dashboard`),
-not from a browser or WebAssembly build.
+The screenshots are rendered from the native widget tree by Oskel's headless
+renderer; the SDL3/Skia window paints the same tree. They are not browser or
+WebAssembly captures.
 
 The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
-`--tab resumen|facturas|terceros`, `--datos <path>` to load a saved book,
-`--frames <n>` to bound the loop and `--dump` to print the display list as
-JSON (useful for headless rendering and tests).
+`--tab dashboard|comprobantes|facturas|terceros`, `--datos <path>` to load a
+saved book, `--frames <n>` to bound the loop and `--dump` to print the display
+list as JSON (useful for headless rendering and tests).
 
 An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
 point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.

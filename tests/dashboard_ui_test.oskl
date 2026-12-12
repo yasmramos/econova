@@ -13,8 +13,63 @@ for command in commands {
   }
 }
 assertEq(text.contains("ECONOVA"), true);
+assertEq(text.contains("Dashboard"), true);
+assertEq(text.contains("Contabilidad"), true);
+assertEq(text.contains("Comprobantes de Operaciones"), true);
 assertEq(text.contains("Facturas"), true);
 assertEq(text.contains("Cuadra"), true);
+
+var accountingX = 0;
+var accountingY = 0;
+for command in commands {
+  if (command.kind == "text" && command.text == "Contabilidad") {
+    accountingX = command.x + command.w / 2;
+    accountingY = command.y + command.h / 2;
+  }
+}
+assert(accountingX > 0);
+assert(ui.click(root, accountingX, accountingY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let accountingClosed = ui.commands(root);
+var accountingClosedText = "";
+for command in accountingClosed {
+  if (command.kind == "text") {
+    accountingClosedText = accountingClosedText + command.text + "\n";
+  }
+}
+assertEq(accountingClosedText.contains("Comprobantes de Operaciones"), false);
+
+accountingX = 0;
+accountingY = 0;
+for command in accountingClosed {
+  if (command.kind == "text" && command.text == "Contabilidad") {
+    accountingX = command.x + command.w / 2;
+    accountingY = command.y + command.h / 2;
+  }
+}
+assert(accountingX > 0);
+assert(ui.click(root, accountingX, accountingY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+
+var journalX = 0;
+var journalY = 0;
+for command in ui.commands(root) {
+  if (command.kind == "text" && command.text == "Comprobantes de Operaciones") {
+    journalX = command.x + command.w / 2;
+    journalY = command.y + command.h / 2;
+  }
+}
+assert(journalX > 0);
+assert(ui.click(root, journalX, journalY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let journalCommands = ui.commands(root);
+var journalText = "";
+for command in journalCommands {
+  if (command.kind == "text") {
+    journalText = journalText + command.text + "\n";
+  }
+}
+assertEq(journalText.contains("Apertura de ejercicio"), true);
 
 var tabX = 0;
 var tabY = 0;
@@ -96,6 +151,6 @@ for command in expanded {
     expandedText = expandedText + command.text + "\n";
   }
 }
-assertEq(dashboard.sidebarWidth(), 224);
+assertEq(dashboard.sidebarWidth(), 252);
 
 print("dashboard_ui_test: ok");
