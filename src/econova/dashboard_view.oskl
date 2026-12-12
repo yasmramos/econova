@@ -397,13 +397,13 @@ fn summaryTab(includeChart: bool): any {
   ]);
   let chart = card("Tesorería · enero 2026", chartContent);
   let right = ui.Column(12, [vatCard(), positionCard()]);
-  if (viewWidth < 760) {
-    return ui.Column(12, [chart, right]);
-  }
-  return layout.FlexLayout(layout.Direction.ROW, [
+  let content = viewWidth < 760
+  ? ui.Column(12, [chart, right])
+  : layout.FlexLayout(layout.Direction.ROW, [
   chart.withFlex(2, 1, -1),
   right.withFlex(1, 1, -1),
   ]).withGap(16);
+  return ui.Column(16, [kpis(), resultStrip(), content]);
 }
 
 fn journalRows(): array {
@@ -678,8 +678,6 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   contentArea = ui.Column(0, [tabContents[selectedTab]]);
   let body = ui.Column(16, [
   header(),
-  kpis(),
-  resultStrip(),
   contentArea,
   footer(),
   ]);

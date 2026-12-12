@@ -72,6 +72,8 @@ for command in journalCommands {
   }
 }
 assertEq(journalText.contains("Apertura de ejercicio"), true);
+assertEq(journalText.contains("Caja + banco"), false);
+assertEq(journalText.contains("Posición patrimonial"), false);
 
 var classifierX = 0;
 var classifierY = 0;
@@ -96,6 +98,8 @@ assertEq(classifierText.contains("1000"), true);
 assertEq(classifierText.contains("Caja"), true);
 assertEq(classifierText.contains("Activo"), true);
 assertEq(classifierText.contains("deudora"), true);
+assertEq(classifierText.contains("Caja + banco"), false);
+assertEq(classifierText.contains("Posición patrimonial"), false);
 
 var tabX = 0;
 var tabY = 0;
@@ -117,6 +121,8 @@ for command in invoices {
 }
 assertEq(invoiceText.contains("V-0001-2026"), true);
 assertEq(invoiceText.contains("C-0001-2026"), true);
+assertEq(invoiceText.contains("Caja + banco"), false);
+assertEq(invoiceText.contains("Posición patrimonial"), false);
 
 var salesX = 0;
 var salesY = 0;

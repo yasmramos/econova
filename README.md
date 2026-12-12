@@ -136,7 +136,9 @@ make dashboard-native # builds the econova-ui binary
 The window has a collapsible sidebar with this navigation:
 
 - **Dashboard**: treasury, receivables, payables, VAT, result and balance-sheet
-  position, plus a treasury trend chart.
+  position, plus a treasury trend chart. Its KPI cards and the
+  **Resultado del ejercicio** strip belong only to this view and are not
+  repeated in the other sections.
 - **Contabilidad** with two submenus:
   - **Comprobantes de Operaciones**: every journal entry with date,
     description, type, amount and status, plus the selected entry's debit and
