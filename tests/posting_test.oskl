@@ -1,0 +1,82 @@
+import { exists } from std.fs;
+import std.fs.dir as dir;
+import econova.money as money;
+import econova.journal as journal;
+import econova.ledger as ledger;
+import econova.persistence as persistence;
+
+let book = ledger.newBook(ledger.defaultCompany("Posteo Test", "", "$"));
+let path = "/tmp/econova-posting-test.json";
+if (dir.exists(path)) {
+  dir.remove(path);
+}
+
+let draft = ledger.saveDraft(book, journal.create("2026-01-10", "Borrador de venta",
+"B-1", "manual", [
+journal.debitLine("1100", money.parse("100.00")),
+journal.creditLine("4100", money.parse("100.00")),
+]));
+assertEq(draft.posted, false);
+assertEq(draft.number, 0);
+assertEq(len(book.entries), 1);
+assertEq(len(ledger.sortedEntries(book, "", "")), 0);
+assertEq(len(ledger.allEntries(book, "", "")), 1);
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "0,00");
+assertEq(ledger.summary(book, "").drafts, 1);
+
+let edited = ledger.updateDraft(book, draft.id, journal.create("2026-01-11",
+"Borrador corregido", "B-1", "manual", [
+journal.debitLine("1100", money.parse("150.00")),
+journal.creditLine("4100", money.parse("150.00")),
+]));
+assertEq(edited.id, draft.id);
+assertEq(edited.description, "Borrador corregido");
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "0,00");
+
+let posted = ledger.postEntry(book, draft.id);
+assertEq(posted.posted, true);
+assertEq(posted.number, 1);
+assertEq(len(ledger.sortedEntries(book, "", "")), 1);
+assertEq(money.format(ledger.accountBalance(book, "1100", "")), "150,00");
+assertEq(ledger.summary(book, "").drafts, 0);
+assertEq(pcall(() => ledger.deleteDraft(book, draft.id)).ok, false);
+assertEq(pcall(() => ledger.postEntry(book, draft.id)).ok, false);
+assertEq(pcall(() => ledger.updateDraft(book, draft.id, journal.create("2026-01-13",
+"Intento tardío", "", "manual", [
+journal.debitLine("1100", money.parse("1.00")),
+journal.creditLine("4100", money.parse("1.00")),
+]))).ok, false);
+
+let toVoid = ledger.saveDraft(book, journal.create("2026-01-13", "Borrador anulable",
+"", "manual", [
+journal.debitLine("1000", money.parse("1.00")),
+journal.creditLine("4100", money.parse("1.00")),
+]));
+assertEq(pcall(() => ledger.voidEntry(book, toVoid.id)).ok, false);
+ledger.deleteDraft(book, toVoid.id);
+
+let second = ledger.saveDraft(book, journal.create("2026-01-12", "Segundo borrador",
+"B-2", "manual", [
+journal.debitLine("1000", money.parse("20.00")),
+journal.creditLine("4100", money.parse("20.00")),
+]));
+assertEq(pcall(() => ledger.closeYear(book, 2026, "")).ok, false);
+ledger.deleteDraft(book, second.id);
+assertEq(len(book.entries), 1);
+
+persistence.save(book, path);
+let loaded = persistence.load(path);
+assertEq(loaded.entries[0].posted, true);
+assertEq(loaded.entries[0].number, 1);
+let draft2 = ledger.saveDraft(loaded, journal.create("2026-02-01", "Borrador persistido",
+"B-3", "manual", [
+journal.debitLine("1000", money.parse("5.00")),
+journal.creditLine("4100", money.parse("5.00")),
+]));
+persistence.save(loaded, path);
+let reloaded = persistence.load(path);
+assertEq(reloaded.entries[1].posted, false);
+assertEq(reloaded.entries[1].description, "Borrador persistido");
+assertEq(ledger.summary(reloaded, "").drafts, 1);
+dir.remove(path);
+print("posting_test: ok");
