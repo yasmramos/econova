@@ -7,6 +7,7 @@ import std.ui as ui;
 import std.ui.layout as layout;
 import econova.demo as demo;
 import econova.invoices as invoices;
+import econova.journal as journal;
 import econova.ledger as ledger;
 import econova.money as money;
 import econova.parties as parties;
@@ -41,8 +42,14 @@ var invoiceTable: any = nil;
 var invoiceDetailTitle: any = nil;
 var invoiceDetailMeta: any = nil;
 var invoiceDetailAmounts: any = nil;
+var journalEntries: array = [];
+var journalTable: any = nil;
+var journalDetailTitle: any = nil;
+var journalDetailMeta: any = nil;
+var journalDetailTable: any = nil;
 var selectedTab = 0;
 var sidebarCollapsed = false;
+var accountingOpen = true;
 var sidebarPanel: any = nil;
 var contentArea: any = nil;
 var tabContents: array = [];
@@ -118,17 +125,23 @@ fn resultItem(label: string, value: any, color: int): any {
 fn navLabel(index: int): string {
   if (!sidebarCollapsed) {
     if (index == 0) {
-      return "Resumen";
+      return "Dashboard";
     }
     if (index == 1) {
+      return "Comprobantes de Operaciones";
+    }
+    if (index == 2) {
       return "Facturas";
     }
     return "Terceros";
   }
   if (index == 0) {
-    return "R";
+    return "D";
   }
   if (index == 1) {
+    return "CO";
+  }
+  if (index == 2) {
     return "F";
   }
   return "T";
@@ -141,6 +154,36 @@ fn navButton(index: int): any {
   button.withStyle(active ? accent : 0xFF0F172A,
   active ? surface : headerMuted);
   return button;
+}
+
+fn accountingButton(): any {
+  let button = ui.Button(sidebarCollapsed ? "C" : "Contabilidad",
+  () => toggleAccounting());
+  button.size = 13;
+  button.withStyle(0xFF0F172A, headerMuted);
+  return button;
+}
+
+fn accountingRow(): any {
+  if (sidebarCollapsed) {
+    return accountingButton();
+  }
+  let arrow = ui.Text(accountingOpen ? "▾" : "▸", 12).withColor(headerMuted);
+  return layout.FlexLayout(layout.Direction.ROW,
+  [accountingButton().withFlex(1, 1, -1), arrow])
+  .withGap(6)
+  .withAlign(layout.Align.CENTER);
+}
+
+fn submenuItem(child: any): any {
+  if (sidebarCollapsed) {
+    return child;
+  }
+  child.size = 11;
+  return layout.FlexLayout(layout.Direction.ROW, [
+  ui.Text("↳", 12).withColor(headerMuted),
+  child.withFlex(1, 1, -1),
+  ]).withGap(6);
 }
 
 fn sidebarContent(): any {
@@ -157,9 +200,13 @@ fn sidebarContent(): any {
   [brand.withFlex(1, 1, -1), toggle])
   .withGap(8)
   .withAlign(layout.Align.CENTER);
-  let nav = layout.FlexLayout(layout.Direction.COLUMN,
-  [navButton(0), navButton(1), navButton(2)])
-  .withGap(6);
+  let items = [navButton(0), accountingRow()];
+  if (accountingOpen) {
+    items[len(items)] = submenuItem(navButton(1));
+  }
+  items[len(items)] = navButton(2);
+  items[len(items)] = navButton(3);
+  let nav = layout.FlexLayout(layout.Direction.COLUMN, items).withGap(6);
   let footer = ui.Text(sidebarCollapsed ? "0.7" : "Oskel 0.7.0", 10)
   .withColor(headerMuted);
   return layout.FlexLayout(layout.Direction.COLUMN, [
@@ -172,8 +219,15 @@ fn sidebarContent(): any {
 
 fn sidebar(): any {
   sidebarPanel = ui.Panel(0xFF0F172A, 14, sidebarContent()).withRadius(16);
-  sidebarPanel.withSize(sidebarCollapsed ? 76 : 224, HEIGHT - 48);
+  sidebarPanel.withSize(sidebarCollapsed ? 76 : 252, HEIGHT - 48);
   return sidebarPanel;
+}
+
+fn toggleAccounting(): void {
+  accountingOpen = !accountingOpen;
+  if (sidebarPanel != nil) {
+    sidebarPanel.child = sidebarContent();
+  }
 }
 
 fn sidebarWidth(): int {
@@ -186,7 +240,7 @@ fn sidebarWidth(): int {
 fn toggleSidebar(): void {
   sidebarCollapsed = !sidebarCollapsed;
   if (sidebarPanel != nil) {
-    sidebarPanel.withSize(sidebarCollapsed ? 76 : 224, HEIGHT - 48);
+    sidebarPanel.withSize(sidebarCollapsed ? 76 : 252, HEIGHT - 48);
     sidebarPanel.child = sidebarContent();
   }
 }
@@ -344,6 +398,77 @@ fn summaryTab(includeChart: bool): any {
   ]).withGap(16);
 }
 
+fn journalRows(): array {
+  let rows = [];
+  for entry in journalEntries {
+    rows[len(rows)] = [
+    shortDate(entry.date),
+    entry.id,
+    entry.description,
+    journal.typeName(entry.type),
+    amount(journal.totalDebit(entry)),
+    entry.voided == true ? "Anulada" : "Registrada",
+    ];
+  }
+  return rows;
+}
+
+fn journalLineRows(entry: any): array {
+  let rows = [];
+  for item in entry.lines {
+    let account = ledger.account(book, item.account);
+    rows[len(rows)] = [
+    item.account + " · " + account.name,
+    amount(item.debit),
+    amount(item.credit),
+    len(item.party) == 0 ? "—" : partyName(item.party),
+    len(item.document) == 0 ? "—" : item.document,
+    ];
+  }
+  return rows;
+}
+
+fn showJournalEntry(index: int): void {
+  if (index < 0 || index >= len(journalEntries)) {
+    return;
+  }
+  let entry = journalEntries[index];
+  journalDetailTitle.content = entry.id + " · " + journal.typeName(entry.type);
+  journalDetailMeta.content = longDate(entry.date) + " · " + entry.description
+  + (len(entry.reference) == 0 ? "" : " · " + entry.reference);
+  journalDetailTable.rows = journalLineRows(entry);
+}
+
+fn journalTab(): any {
+  journalDetailTitle = ui.Text("Seleccione un comprobante", 15).withColor(ink);
+  journalDetailMeta = ui.Text("Haga clic en una fila para ver sus líneas.", 11)
+  .withColor(muted)
+  .withWrap();
+  journalDetailTable = ui.Table(
+  ["Cuenta", "Debe", "Haber", "Tercero", "Documento"], [])
+  .withColumnWeights([3, 1, 1, 1, 1])
+  .withAlignments(["left", "right", "right", "left", "left"])
+  .withRowHeight(24);
+  journalTable = ui.Table(
+  ["Fecha", "Comprobante", "Descripción", "Tipo", "Importe", "Estado"],
+  journalRows())
+  .withSelectable((index: int) => showJournalEntry(index))
+  .withColumnWeights([1, 2, 3, 1, 2, 1])
+  .withAlignments(["left", "left", "left", "left", "right", "center"])
+  .withSize(11)
+  .withRowHeight(24);
+  let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
+  journalDetailTitle,
+  journalDetailMeta,
+  journalDetailTable,
+  ])).withRadius(8);
+  return card("Comprobantes de Operaciones", ui.Column(10, [
+  ui.Text("Asientos registrados en el libro diario.", 11).withColor(muted),
+  ui.Scroll(300, journalTable),
+  detail,
+  ]));
+}
+
 fn invoiceRows(kind: int): array {
   let rows = [];
   for invoice in invoiceData {
@@ -481,6 +606,7 @@ fn loadBook(source: any): void {
   vat = invoices.vatSummary(book, "", "");
   invoiceData = invoices.list(book, "");
   partyData = parties.sorted(book.parties);
+  journalEntries = ledger.sortedEntries(book, "", "");
   currency = book.company.currency;
 }
 
@@ -492,10 +618,11 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   if (selectedTab < 0) {
     selectedTab = 0;
   }
-  if (selectedTab >= 3) {
-    selectedTab = 2;
+  if (selectedTab >= 4) {
+    selectedTab = 3;
   }
-  tabContents = [summaryTab(includeChart), invoicesTab(), partiesTab()];
+  tabContents = [summaryTab(includeChart), journalTab(), invoicesTab(),
+  partiesTab()];
   contentArea = ui.Column(0, [tabContents[selectedTab]]);
   let body = ui.Column(16, [
   header(),

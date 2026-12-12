@@ -12,11 +12,14 @@ import econova.demo as demo;
 import econova.persistence as persistence;
 
 fn tabIndex(name: string): int {
-  if (name == "facturas") {
+  if (name == "comprobantes" || name == "contabilidad") {
     return 1;
   }
-  if (name == "terceros") {
+  if (name == "facturas") {
     return 2;
+  }
+  if (name == "terceros") {
+    return 3;
   }
   return 0;
 }
