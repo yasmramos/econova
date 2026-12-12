@@ -49,6 +49,7 @@ while (index < len(argv)) {
 }
 
 let book = dataPath == "" ? demo.book() : persistence.load(dataPath);
+dashboard.setDataPath(dataPath);
 let root = dashboard.buildDashboard(book, true, tab);
 if (len(argv) > 0 && argv[0] == "--dump") {
   ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);

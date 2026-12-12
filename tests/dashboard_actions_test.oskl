@@ -1,0 +1,87 @@
+import std.ui as ui;
+import econova.dashboard_view as dashboard;
+import econova.demo as demo;
+import econova.persistence as persistence;
+
+let savedPath = "/tmp/econova-dashboard-actions.json";
+dashboard.setDataPath(savedPath);
+let root = dashboard.buildDashboard(demo.book(), false, 0);
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+
+fn clickText(label: string): bool {
+  for command in ui.commands(root) {
+    if (command.kind == "text" && command.text == label) {
+      return ui.click(root, command.x + command.w / 2,
+      command.y + command.h / 2);
+    }
+  }
+  return false;
+}
+
+fn typeInto(placeholder: string, value: string): bool {
+  for command in ui.commands(root) {
+    if (command.kind == "text" && command.text == placeholder) {
+      _ = ui.click(root, command.x + command.w / 2,
+      command.y + command.h / 2);
+      return ui.insertText(root, value);
+    }
+  }
+  return false;
+}
+
+fn pageText(): string {
+  var text = "";
+  for command in ui.commands(root) {
+    if (command.kind == "text") {
+      text = text + command.text + "\n";
+    }
+  }
+  return text;
+}
+
+// Create a two-line journal entry from the Comprobantes view.
+assert(clickText("Comprobantes de Operaciones"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(clickText("+ Nuevo comprobante"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(typeInto("Descripción del comprobante", "Venta de servicios"), true);
+assertEq(typeInto("0,00", "1500.00"), true);
+assert(clickText("Registrar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Venta de servicios"), true);
+assertEq(pageText().contains("$ 1.500,00"), true);
+
+// Add a new account from the Clasificador view.
+assert(clickText("Clasificador de Cuentas"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(clickText("+ Nueva cuenta"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(typeInto("Ej. 1600", "1600"), true);
+assertEq(typeInto("Nombre de la cuenta", "Terrenos"), true);
+assert(clickText("Guardar cuenta"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("1600"), true);
+assertEq(pageText().contains("Terrenos"), true);
+let saved = persistence.load(savedPath);
+assert(saved.byCode["1600"] != nil);
+var savedEntry = false;
+for entry in saved.entries {
+  if (entry.description == "Venta de servicios") {
+    savedEntry = true;
+  }
+}
+assertEq(savedEntry, true);
+
+// A duplicate code keeps the form open and explains the problem.
+assert(clickText("+ Nueva cuenta"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(typeInto("Ej. 1600", "1000"), true);
+assertEq(typeInto("Nombre de la cuenta", "Duplicada"), true);
+assert(clickText("Guardar cuenta"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Ya existe una cuenta con el código 1000."), true);
+assert(clickText("Cancelar"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Ya existe una cuenta con el código 1000."), false);
+
+print("dashboard_actions_test: ok");
