@@ -1,0 +1,390 @@
+// Econova native dashboard: a pure `std.ui` tree rendered by `std.ui.window`.
+//
+// `ui_main.oskl` owns the SDL3/Skia event loop; this module only builds the
+// widget tree so tests and other entry points can lay it out headlessly.
+
+import std.ui as ui;
+import std.ui.layout as layout;
+import econova.demo as demo;
+import econova.invoices as invoices;
+import econova.ledger as ledger;
+import econova.money as money;
+import econova.parties as parties;
+
+const WIDTH = 1180;
+const HEIGHT = 860;
+
+var book = demo.book();
+var summary = ledger.summary(book, "");
+var position = ledger.balanceSheet(book, "");
+var vat = invoices.vatSummary(book, "", "");
+var invoiceData = invoices.list(book, "");
+var partyData = parties.sorted(book.parties);
+var currency = book.company.currency;
+
+let background = 0xFFF3F4F6;
+let surface = 0xFFFFFFFF;
+let surfaceAlt = 0xFFF8FAFC;
+let border = 0xFFE2E8F0;
+let ink = 0xFF0F172A;
+let muted = 0xFF64748B;
+let accent = 0xFF2563EB;
+let success = 0xFF15803D;
+let warning = 0xFFB45309;
+let danger = 0xFFB91C1C;
+let headerInk = 0xFFF8FAFC;
+let headerMuted = 0xFF94A3B8;
+
+var viewWidth = WIDTH;
+var invoiceFilter = 0;
+var invoiceTable: any = nil;
+var invoiceDetailTitle: any = nil;
+var invoiceDetailMeta: any = nil;
+var invoiceDetailAmounts: any = nil;
+
+fn card(title: string, child: any): any {
+  let value = ui.Card(title, child)
+  .withPadding(16)
+  .withRadius(12)
+  .withStyle(surface, border, ink, surface);
+  value.titleSize = 14;
+  value.titleHeight = 32;
+  return value;
+}
+
+fn amount(value: any): string {
+  return money.formatCurrency(value, currency);
+}
+
+fn shortDate(value: string): string {
+  return value[8: 10] + "/" + value[5: 7];
+}
+
+fn longDate(value: string): string {
+  return value[8: 10] + "/" + value[5: 7] + "/" + value[0: 4];
+}
+
+fn partyName(id: string): string {
+  return ledger.party(book, id).name;
+}
+
+fn statusLabel(invoice: any): string {
+  let status = invoices.currentStatus(invoice);
+  if (status == "paid") {
+    return "Pagada";
+  }
+  if (status == "voided") {
+    return "Anulada";
+  }
+  return "Pendiente";
+}
+
+fn typeLabel(invoice: any): string {
+  return invoice.type == "sale" ? "Venta" : "Compra";
+}
+
+fn cashSeries(): array {
+  let days = ["2026-01-01", "2026-01-05", "2026-01-10", "2026-01-15",
+  "2026-01-20", "2026-01-25", "2026-01-31"];
+  let values = [];
+  for day in days {
+    let cash = ledger.accountBalance(book, "1000", day);
+    let bank = ledger.accountBalance(book, "1010", day);
+    values[len(values)] = money.toCents(cash.add(bank));
+  }
+  return values;
+}
+
+fn metric(title: string, value: any, note: string, color: int): any {
+  let width = viewWidth >= 900 ? 0 : 240;
+  return card(title, ui.Column(4, [
+  ui.Text(amount(value), 20).withColor(ink),
+  ui.Text(note, 11).withColor(color),
+  ])).withSize(width, 112);
+}
+
+fn resultItem(label: string, value: any, color: int): any {
+  return ui.Column(2, [
+  ui.Text(label, 11).withColor(muted),
+  ui.Text(amount(value), 20).withColor(color),
+  ]).withFlex(1, 1, -1);
+}
+
+fn header(): any {
+  let title = ui.Text("ECONOVA", viewWidth < 600 ? 22 : 26).withColor(headerInk);
+  let subtitle = ui.Text("Panel contable · " + book.company.name, 13)
+  .withColor(headerMuted)
+  .withWrap();
+  let period = ui.Badge("Ejercicio 2026")
+  .withStyle(0xFF1E293B, 0xFFBFDBFE)
+  .withSize(11)
+  .withPadding(10, 5);
+  let demoBadge = ui.Badge("Datos demo")
+  .withStyle(0xFF1E293B, 0xFF86EFAC)
+  .withSize(11)
+  .withPadding(10, 5);
+  let left = ui.Column(2, [title, subtitle]).withFlex(1, 1, -1);
+  let right = ui.Row(8, [period, demoBadge]);
+  let content = viewWidth < 700
+  ? ui.Column(10, [left, right])
+  : layout.FlexLayout(layout.Direction.ROW, [left, right])
+  .withGap(16)
+  .withAlign(layout.Align.CENTER);
+  return ui.Panel(0xFF0F172A, 20, content).withRadius(16);
+}
+
+fn kpis(): any {
+  let cards = [
+  metric("Disponible", summary.available, "Caja + banco", success),
+  metric("Por cobrar", summary.receivables, "Clientes", accent),
+  metric("Por pagar", summary.payables, "Proveedores", warning),
+  metric("IVA a pagar", summary.vatPayable, "Débito - crédito", danger),
+  ];
+  if (viewWidth >= 900) {
+    return ui.GridLayout(4, cards).withGap(12);
+  }
+  return ui.FlowLayout(cards).withGap(12).withLineGap(12);
+}
+
+fn resultStrip(): any {
+  let items = [
+  resultItem("Ingresos", summary.income, success),
+  resultItem("Gastos", summary.expenses, danger),
+  resultItem("Resultado", summary.result,
+  money.isNegative(summary.result) ? danger : success),
+  ];
+  let content = viewWidth < 700
+  ? ui.Column(8, items)
+  : layout.FlexLayout(layout.Direction.ROW, items).withGap(16);
+  return card("Resultado del ejercicio", content);
+}
+
+fn vatCard(): any {
+  return card("IVA del período", ui.Column(6, [
+  ui.Row(8, [
+  ui.Text("IVA débito fiscal", 12).withColor(muted),
+  ui.Text(amount(vat.vatDebitBook), 12).withColor(danger),
+  ]),
+  ui.Row(8, [
+  ui.Text("IVA crédito fiscal", 12).withColor(muted),
+  ui.Text(amount(vat.vatCreditBook), 12).withColor(success),
+  ]),
+  ui.Divider().withColor(border),
+  ui.Row(8, [
+  ui.Text("Saldo a pagar", 13).withColor(ink),
+  ui.Text(amount(vat.vatPayable), 15).withColor(accent),
+  ]),
+  ui.Text(str(vat.sales) + " ventas · " + str(vat.purchases) + " compras",
+  11).withColor(muted),
+  ]));
+}
+
+fn positionCard(): any {
+  return card("Posición patrimonial", ui.Column(6, [
+  ui.Row(8, [
+  ui.Text("Activo", 12).withColor(muted),
+  ui.Text(amount(position.totalAssets), 12).withColor(ink),
+  ]),
+  ui.Row(8, [
+  ui.Text("Pasivo", 12).withColor(muted),
+  ui.Text(amount(position.totalLiabilities), 12).withColor(ink),
+  ]),
+  ui.Row(8, [
+  ui.Text("Patrimonio + resultado", 12).withColor(muted),
+  ui.Text(amount(position.totalEquityWithResult), 12).withColor(ink),
+  ]),
+  ui.Badge(position.balanced ? "Cuadra" : "Descuadre")
+  .withStyle(position.balanced ? 0xFFDCFCE7 : 0xFFFEE2E2,
+  position.balanced ? success : danger)
+  .withSize(11)
+  .withPadding(8, 4),
+  ]));
+}
+
+fn summaryTab(includeChart: bool): any {
+  let chartContent = includeChart
+  ? ui.Column(8, [
+  ui.Sparkline(cashSeries(), 620, 110)
+  .withStyle(accent, surface)
+  .withLineWidth(2)
+  .withLastPoint(true),
+  ui.Row(24, [
+  ui.Text("Caja " + amount(summary.cash), 11).withColor(muted),
+  ui.Text("Banco " + amount(summary.bank), 11).withColor(muted),
+  ui.Text("Disponible " + amount(summary.available), 11).withColor(ink),
+  ]),
+  ])
+  : ui.Column(8, [
+  ui.Text("Saldo disponible " + amount(summary.available), 16)
+  .withColor(ink),
+  ui.Text("Caja " + amount(summary.cash), 11).withColor(muted),
+  ui.Text("Banco " + amount(summary.bank), 11).withColor(muted),
+  ]);
+  let chart = card("Tesorería · enero 2026", chartContent);
+  let right = ui.Column(12, [vatCard(), positionCard()]);
+  if (viewWidth < 760) {
+    return ui.Column(12, [chart, right]);
+  }
+  return layout.FlexLayout(layout.Direction.ROW, [
+  chart.withFlex(2, 1, -1),
+  right.withFlex(1, 1, -1),
+  ]).withGap(16);
+}
+
+fn invoiceRows(kind: int): array {
+  let rows = [];
+  for invoice in invoiceData {
+    if (kind == 1 && invoice.type != "sale") {
+      continue;
+    }
+    if (kind == 2 && invoice.type != "purchase") {
+      continue;
+    }
+    rows[len(rows)] = [
+    invoice.id,
+    typeLabel(invoice),
+    partyName(invoice.party),
+    shortDate(invoice.date),
+    amount(invoice.total),
+    statusLabel(invoice),
+    ];
+  }
+  return rows;
+}
+
+fn filteredInvoices(kind: int): array {
+  let found = [];
+  for invoice in invoiceData {
+    if (kind == 1 && invoice.type != "sale") {
+      continue;
+    }
+    if (kind == 2 && invoice.type != "purchase") {
+      continue;
+    }
+    found[len(found)] = invoice;
+  }
+  return found;
+}
+
+fn clearInvoiceDetail(): void {
+  invoiceDetailTitle.content = "Seleccione una factura";
+  invoiceDetailMeta.content = "Haga clic en una fila para ver el detalle.";
+  invoiceDetailAmounts.content = "";
+}
+
+fn showInvoice(index: int): void {
+  let found = filteredInvoices(invoiceFilter);
+  if (index < 0 || index >= len(found)) {
+    return;
+  }
+  let invoice = found[index];
+  invoiceDetailTitle.content = invoice.id + " · " + partyName(invoice.party);
+  invoiceDetailMeta.content = longDate(invoice.date) + " · "
+  + typeLabel(invoice) + " · " + statusLabel(invoice);
+  invoiceDetailAmounts.content = "Neto " + amount(invoice.subtotal)
+  + "   IVA " + amount(invoice.tax) + "   Total " + amount(invoice.total);
+}
+
+fn setInvoiceFilter(kind: int): void {
+  invoiceFilter = kind;
+  if (invoiceTable != nil) {
+    invoiceTable.rows = invoiceRows(kind);
+    invoiceTable.selected = -1;
+  }
+  clearInvoiceDetail();
+}
+
+fn filterButton(label: string, index: int): any {
+  let active = invoiceFilter == index;
+  let button = ui.Button(label, () => setInvoiceFilter(index))
+  .withStyle(active ? accent : surfaceAlt, active ? surface : ink);
+  button.size = 12;
+  return button;
+}
+
+fn invoicesTab(): any {
+  invoiceDetailTitle = ui.Text("Seleccione una factura", 15).withColor(ink);
+  invoiceDetailMeta = ui.Text("Haga clic en una fila para ver el detalle.", 11)
+  .withColor(muted)
+  .withWrap();
+  invoiceDetailAmounts = ui.Text("", 12).withColor(ink).withWrap();
+  invoiceTable = ui.Table(
+  ["Factura", "Tipo", "Tercero", "Fecha", "Total", "Estado"],
+  invoiceRows(0))
+  .withSelectable((index: int) => showInvoice(index))
+  .withColumnWeights([2, 1, 2, 1, 2, 1])
+  .withAlignments(["left", "left", "left", "left", "right", "center"])
+  .withRowHeight(26);
+  let filter = ui.Row(8, [
+  filterButton("Todas", 0),
+  filterButton("Ventas", 1),
+  filterButton("Compras", 2),
+  ]);
+  let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
+  invoiceDetailTitle,
+  invoiceDetailMeta,
+  invoiceDetailAmounts,
+  ])).withRadius(8);
+  return card("Facturas", ui.Column(10, [filter, invoiceTable, detail]));
+}
+
+fn partyRows(): array {
+  let rows = [];
+  for value in partyData {
+    let balance = ledger.partyBalance(book, value.id, "");
+    let display = value.type == parties.PartyType.Supplier
+    ? money.negate(balance)
+    : balance;
+    rows[len(rows)] = [
+    value.id,
+    value.name,
+    parties.typeName(value.type),
+    amount(display),
+    ];
+  }
+  return rows;
+}
+
+fn partiesTab(): any {
+  let table = ui.Table(["Código", "Tercero", "Tipo", "Saldo"], partyRows())
+  .withColumnWeights([1, 2, 1, 1])
+  .withAlignments(["left", "left", "left", "right"])
+  .withRowHeight(28);
+  return card("Terceros", ui.Column(8, [
+  ui.Text("Saldos al cierre del período.", 11).withColor(muted),
+  table,
+  ]));
+}
+
+fn footer(): any {
+  return ui.Text("Econova · datos de demostración · Oskel 0.7.0",
+  11).withColor(muted);
+}
+
+fn loadBook(source: any): void {
+  book = source;
+  summary = ledger.summary(book, "");
+  position = ledger.balanceSheet(book, "");
+  vat = invoices.vatSummary(book, "", "");
+  invoiceData = invoices.list(book, "");
+  partyData = parties.sorted(book.parties);
+  currency = book.company.currency;
+}
+
+// Builds the dashboard for `source`, with the optional chart and the selected
+// tab. The caller owns the returned root and runs it with `std.ui.window`.
+fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
+  loadBook(source);
+  let body = ui.Column(16, [
+  header(),
+  kpis(),
+  resultStrip(),
+  ui.TabView(["Resumen", "Facturas", "Terceros"],
+  [summaryTab(includeChart), invoicesTab(), partiesTab()], initialTab,
+  (index: int) => nil),
+  footer(),
+  ]);
+  let scroll = ui.Scroll(0, ui.Padding(24, body)).withAutoViewport();
+  return ui.Window("Econova · Panel contable", WIDTH, HEIGHT,
+  ui.Panel(background, 0, scroll)).withResponsive();
+}

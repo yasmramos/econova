@@ -1,0 +1,20 @@
+import econova.dashboard_view as dashboard;
+
+assertEq(len(dashboard.invoiceRows(0)), 4);
+assertEq(len(dashboard.invoiceRows(1)), 3);
+assertEq(len(dashboard.invoiceRows(2)), 1);
+assertEq(dashboard.invoiceRows(1)[0][0], "V-0001-2026");
+assertEq(dashboard.invoiceRows(2)[0][0], "C-0001-2026");
+assertEq(dashboard.invoiceRows(1)[0][5], "Pagada");
+assertEq(dashboard.invoiceRows(1)[2][5], "Pendiente");
+
+assertEq(len(dashboard.cashSeries()), 7);
+assertEq(dashboard.cashSeries()[0], 17000000);
+assertEq(dashboard.cashSeries()[6], 17869800);
+
+assertEq(len(dashboard.partyRows()), 3);
+assertEq(dashboard.partyRows()[0][1], "Andes SRL");
+assertEq(dashboard.partyRows()[1][1], "Consumidor final");
+assertEq(dashboard.partyRows()[2][1], "Insumos del Sur SRL");
+
+print("dashboard_test: ok");

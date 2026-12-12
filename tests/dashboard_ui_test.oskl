@@ -1,0 +1,61 @@
+import std.ui as ui;
+import econova.dashboard_view as dashboard;
+import econova.demo as demo;
+
+let root = dashboard.buildDashboard(demo.book(), false, 0);
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let commands = ui.commands(root);
+assert(len(commands) > 50);
+var text = "";
+for command in commands {
+  if (command.kind == "text") {
+    text = text + command.text + "\n";
+  }
+}
+assertEq(text.contains("ECONOVA"), true);
+assertEq(text.contains("Facturas"), true);
+assertEq(text.contains("Cuadra"), true);
+
+var tabX = 0;
+var tabY = 0;
+for command in commands {
+  if (command.kind == "text" && command.text == "Facturas") {
+    tabX = command.x + command.w / 2;
+    tabY = command.y + command.h / 2;
+  }
+}
+assert(tabX > 0);
+assert(ui.click(root, tabX, tabY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let invoices = ui.commands(root);
+var invoiceText = "";
+for command in invoices {
+  if (command.kind == "text") {
+    invoiceText = invoiceText + command.text + "\n";
+  }
+}
+assertEq(invoiceText.contains("V-0001-2026"), true);
+assertEq(invoiceText.contains("C-0001-2026"), true);
+
+var salesX = 0;
+var salesY = 0;
+for command in invoices {
+  if (command.kind == "text" && command.text == "Ventas") {
+    salesX = command.x + command.w / 2;
+    salesY = command.y + command.h / 2;
+  }
+}
+assert(salesX > 0);
+assert(ui.click(root, salesX, salesY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let sales = ui.commands(root);
+var salesText = "";
+for command in sales {
+  if (command.kind == "text") {
+    salesText = salesText + command.text + "\n";
+  }
+}
+assertEq(salesText.contains("V-0001-2026"), true);
+assertEq(salesText.contains("C-0001-2026"), false);
+
+print("dashboard_ui_test: ok");
