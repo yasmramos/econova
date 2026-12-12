@@ -142,9 +142,11 @@ The window has a collapsible sidebar with this navigation:
 - **Contabilidad** with two submenus:
   - **Comprobantes de Operaciones**: every journal entry with date,
     description, type, amount and status, plus the selected entry's debit and
-    credit lines.
+    credit lines. **+ Nuevo comprobante** opens a form that posts a balanced
+    two-line manual entry.
   - **Clasificador de Cuentas**: the chart of accounts with code, name, type,
     normal side and current balance, grouped by account type.
+    **+ Nueva cuenta** opens a form to add a postable or grouping account.
 
   Click **Contabilidad** to expand or collapse its submenus.
 - **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
@@ -161,6 +163,8 @@ again. The active item is highlighted in blue.
 | ![Clasificador de Cuentas](docs/screenshots/dashboard-clasificador-cuentas.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) |
 | **Terceros** | **Detalle de factura** |
 | ![Terceros](docs/screenshots/dashboard-terceros.png) | ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) |
+| **Nueva cuenta** | **Nuevo comprobante** |
+| ![Nueva cuenta](docs/screenshots/dashboard-nueva-cuenta.png) | ![Nuevo comprobante](docs/screenshots/dashboard-nuevo-comprobante.png) |
 
 **Sidebar colapsado**
 
@@ -174,7 +178,8 @@ The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
 `--tab dashboard|comprobantes|clasificador|facturas|terceros`,
 `--datos <path>` to load a saved book, `--frames <n>` to bound the loop and
 `--dump` to print the display list as JSON (useful for headless rendering and
-tests).
+tests). With `--datos`, accounts and entries created from the forms are saved
+back to that JSON file; the built-in demo book stays in memory.
 
 An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
 point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
@@ -183,7 +188,7 @@ point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
 
 ```sh
 make demo            # demo book
-make test            # the eleven suites through oskelp
+make test            # the twelve suites through oskelp
 make check           # compile check for the CLI and the native dashboard
 make fmt             # oskel-fmt over src/ and tests/
 make lint            # oskelint with the truthy-condition rule

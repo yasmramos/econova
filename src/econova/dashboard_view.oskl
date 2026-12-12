@@ -12,6 +12,7 @@ import econova.journal as journal;
 import econova.ledger as ledger;
 import econova.money as money;
 import econova.parties as parties;
+import econova.persistence as persistence;
 
 const WIDTH = 1180;
 const HEIGHT = 860;
@@ -48,6 +49,24 @@ var journalTable: any = nil;
 var journalDetailTitle: any = nil;
 var journalDetailMeta: any = nil;
 var journalDetailTable: any = nil;
+var accountModal: any = nil;
+var accountCodeField: any = nil;
+var accountNameField: any = nil;
+var accountTypeSelect: any = nil;
+var accountSideSelect: any = nil;
+var accountPostable: any = nil;
+var accountErrorText: any = nil;
+var entryModal: any = nil;
+var entryDateField: any = nil;
+var entryDescriptionField: any = nil;
+var entryReferenceField: any = nil;
+var entryDebitSelect: any = nil;
+var entryCreditSelect: any = nil;
+var entryAmountField: any = nil;
+var entryErrorText: any = nil;
+var rootWindow: any = nil;
+var chartEnabled = true;
+var dataPath = "";
 var selectedTab = 0;
 var sidebarCollapsed = false;
 var accountingOpen = true;
@@ -63,6 +82,20 @@ fn card(title: string, child: any): any {
   value.titleSize = 14;
   value.titleHeight = 32;
   return value;
+}
+
+fn primaryButton(label: string, action: function): any {
+  let button = ui.Button(label, action);
+  button.size = 12;
+  button.withStyle(accent, surface);
+  return button;
+}
+
+fn sectionHeader(text: string, action: any): any {
+  return layout.FlexLayout(layout.Direction.ROW, [
+  ui.Text(text, 11).withColor(muted).withFlex(1, 1, -1),
+  action,
+  ]).withGap(12).withAlign(layout.Align.CENTER);
 }
 
 fn amount(value: any): string {
@@ -406,6 +439,251 @@ fn summaryTab(includeChart: bool): any {
   return ui.Column(16, [kpis(), resultStrip(), content]);
 }
 
+fn setDataPath(path: string): void {
+  dataPath = path;
+}
+
+fn persistMutation(): void {
+  if (len(dataPath) > 0) {
+    persistence.save(book, dataPath);
+  }
+}
+
+fn layoutRoot(): void {
+  if (rootWindow != nil) {
+    ui.layout(rootWindow, WIDTH, HEIGHT);
+  }
+}
+
+fn resetField(field: any, value: string): void {
+  field.value = value;
+  field.caret = len(value);
+  field.anchor = field.caret;
+}
+
+fn postableAccountOptions(): array {
+  let options = [];
+  for account in book.accounts {
+    if (account.postable) {
+      options[len(options)] = account.code + " · " + account.name;
+    }
+  }
+  return options;
+}
+
+fn optionCode(label: string): string {
+  return label.split(" · ")[0];
+}
+
+fn onlyDigits(text: string): bool {
+  if (len(text) == 0) {
+    return false;
+  }
+  for character in text.chars() {
+    if (character < "0" || character > "9") {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn openAccountForm(): void {
+  if (accountModal == nil) {
+    return;
+  }
+  resetField(accountCodeField, "");
+  resetField(accountNameField, "");
+  accountTypeSelect.selected = 0;
+  accountSideSelect.selected = 0;
+  accountPostable.checked = true;
+  accountErrorText.content = "";
+  accountModal.show();
+  layoutRoot();
+}
+
+fn closeAccountForm(): void {
+  if (accountModal != nil) {
+    accountModal.hide();
+    layoutRoot();
+  }
+}
+
+fn saveAccountForm(): void {
+  let code = accountCodeField.value.trim();
+  let name = accountNameField.value.trim();
+  if (!onlyDigits(code)) {
+    accountErrorText.content = "El código debe contener sólo dígitos.";
+    layoutRoot();
+    return;
+  }
+  if (len(name) == 0) {
+    accountErrorText.content = "El nombre de la cuenta no puede estar vacío.";
+    layoutRoot();
+    return;
+  }
+  if (book.byCode[code] != nil) {
+    accountErrorText.content = "Ya existe una cuenta con el código " + code + ".";
+    layoutRoot();
+    return;
+  }
+  let accountType = accounts.parseType(
+  accountTypeSelect.options[accountTypeSelect.selected]);
+  let side = accountSideSelect.selected == 0 ? "debit" : "credit";
+  ledger.addAccount(book, accounts.createWithSide(code, name, accountType,
+  side, accountPostable.checked));
+  persistMutation();
+  closeAccountForm();
+  refreshAfterMutation(2);
+}
+
+fn openEntryForm(): void {
+  if (entryModal == nil) {
+    return;
+  }
+  resetField(entryDateField, "2026-01-31");
+  resetField(entryDescriptionField, "");
+  resetField(entryReferenceField, "");
+  resetField(entryAmountField, "");
+  let options = postableAccountOptions();
+  entryDebitSelect.options = options;
+  entryCreditSelect.options = options;
+  entryDebitSelect.selected = len(options) > 0 ? 0 : -1;
+  entryCreditSelect.selected = len(options) > 1 ? 1 : -1;
+  entryErrorText.content = "";
+  entryModal.show();
+  layoutRoot();
+}
+
+fn closeEntryForm(): void {
+  if (entryModal != nil) {
+    entryModal.hide();
+    layoutRoot();
+  }
+}
+
+fn saveEntryForm(): void {
+  let date = entryDateField.value.trim();
+  let description = entryDescriptionField.value.trim();
+  if (!journal.isValidDate(date)) {
+    entryErrorText.content = "La fecha debe tener el formato AAAA-MM-DD.";
+    layoutRoot();
+    return;
+  }
+  if (len(description) == 0) {
+    entryErrorText.content = "La descripción no puede estar vacía.";
+    layoutRoot();
+    return;
+  }
+  let parsed = money.tryParse(entryAmountField.value.trim());
+  if (!parsed.ok) {
+    entryErrorText.content = parsed.error;
+    layoutRoot();
+    return;
+  }
+  if (!money.isPositive(parsed.value)) {
+    entryErrorText.content = "El importe debe ser mayor que cero.";
+    layoutRoot();
+    return;
+  }
+  let debit = optionCode(entryDebitSelect.label());
+  let credit = optionCode(entryCreditSelect.label());
+  if (len(debit) == 0 || len(credit) == 0) {
+    entryErrorText.content = "Seleccione una cuenta deudora y una acreedora.";
+    layoutRoot();
+    return;
+  }
+  if (debit == credit) {
+    entryErrorText.content = "Las cuentas deudora y acreedora deben ser distintas.";
+    layoutRoot();
+    return;
+  }
+  let year = date[0: 4];
+  if (book.periods[year] == "closed") {
+    entryErrorText.content = "El ejercicio " + year + " está cerrado.";
+    layoutRoot();
+    return;
+  }
+  let entry = journal.create(date, description,
+  entryReferenceField.value.trim(), "manual", [
+  journal.debitLine(debit, parsed.value),
+  journal.creditLine(credit, parsed.value),
+  ]);
+  _ = ledger.register(book, entry);
+  persistMutation();
+  closeEntryForm();
+  refreshAfterMutation(1);
+}
+
+fn refreshAfterMutation(tab: int): void {
+  loadBook(book);
+  selectedTab = tab;
+  tabContents = [summaryTab(chartEnabled), journalTab(), accountsTab(),
+  invoicesTab(), partiesTab()];
+  if (contentArea != nil) {
+    contentArea.children = [tabContents[selectedTab]];
+  }
+  if (sidebarPanel != nil) {
+    sidebarPanel.child = sidebarContent();
+  }
+  layoutRoot();
+}
+
+fn buildAccountModal(): any {
+  accountCodeField = ui.TextField("", "Ej. 1600", (value: string) => nil);
+  accountNameField = ui.TextField("", "Nombre de la cuenta",
+  (value: string) => nil);
+  accountTypeSelect = ui.Select(
+  ["Activo", "Pasivo", "Patrimonio", "Ingreso", "Gasto"], 0,
+  (index: int) => nil);
+  accountSideSelect = ui.Select(["Deudora", "Acreedora"], 0,
+  (index: int) => nil);
+  accountPostable = ui.Checkbox("Imputable (recibe movimientos)", true,
+  (checked: bool) => nil);
+  accountErrorText = ui.Text("", 11).withColor(danger).withWrap();
+  let cancel = ui.Button("Cancelar", () => closeAccountForm());
+  let save = primaryButton("Guardar cuenta", () => saveAccountForm());
+  let modal = ui.Modal("Nueva cuenta", ui.Column(10, [
+  ui.FormField("Código", accountCodeField),
+  ui.FormField("Nombre", accountNameField),
+  ui.FormField("Tipo", accountTypeSelect),
+  ui.FormField("Naturaleza", accountSideSelect),
+  accountPostable,
+  accountErrorText,
+  ui.Row(8, [cancel, save]),
+  ]), 500, 460, () => closeAccountForm());
+  modal.hide();
+  return modal;
+}
+
+fn buildEntryModal(): any {
+  entryDateField = ui.TextField("", "AAAA-MM-DD", (value: string) => nil);
+  entryDescriptionField = ui.TextField("", "Descripción del comprobante",
+  (value: string) => nil);
+  entryReferenceField = ui.TextField("", "Referencia (opcional)",
+  (value: string) => nil);
+  let options = postableAccountOptions();
+  entryDebitSelect = ui.Select(options, len(options) > 0 ? 0 : -1,
+  (index: int) => nil);
+  entryCreditSelect = ui.Select(options, len(options) > 1 ? 1 : -1,
+  (index: int) => nil);
+  entryAmountField = ui.TextField("", "0,00", (value: string) => nil);
+  entryErrorText = ui.Text("", 11).withColor(danger).withWrap();
+  let cancel = ui.Button("Cancelar", () => closeEntryForm());
+  let save = primaryButton("Registrar", () => saveEntryForm());
+  let modal = ui.Modal("Nuevo comprobante", ui.Column(10, [
+  ui.FormField("Fecha", entryDateField),
+  ui.FormField("Descripción", entryDescriptionField),
+  ui.FormField("Referencia", entryReferenceField),
+  ui.FormField("Cuenta deudora", entryDebitSelect),
+  ui.FormField("Cuenta acreedora", entryCreditSelect),
+  ui.FormField("Importe", entryAmountField),
+  entryErrorText,
+  ui.Row(8, [cancel, save]),
+  ]), 520, 580, () => closeEntryForm());
+  modal.hide();
+  return modal;
+}
+
 fn journalRows(): array {
   let rows = [];
   for entry in journalEntries {
@@ -471,7 +749,8 @@ fn journalTab(): any {
   journalDetailTable,
   ])).withRadius(8);
   return card("Comprobantes de Operaciones", ui.Column(10, [
-  ui.Text("Asientos registrados en el libro diario.", 11).withColor(muted),
+  sectionHeader("Asientos registrados en el libro diario.",
+  primaryButton("+ Nuevo comprobante", () => openEntryForm())),
   ui.Scroll(300, journalTable),
   detail,
   ]));
@@ -514,8 +793,8 @@ fn accountsTab(): any {
   .withSize(11)
   .withRowHeight(24);
   return card("Clasificador de Cuentas", ui.Column(10, [
-  ui.Text("Plan de cuentas del ejercicio, ordenado por código.", 11)
-  .withColor(muted),
+  sectionHeader("Plan de cuentas del ejercicio, ordenado por código.",
+  primaryButton("+ Nueva cuenta", () => openAccountForm())),
   ui.Text(accountTypeSummary(), 11).withColor(accent),
   ui.Scroll(430, table),
   ]));
@@ -666,6 +945,9 @@ fn loadBook(source: any): void {
 // tab. The caller owns the returned root and runs it with `std.ui.window`.
 fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   loadBook(source);
+  chartEnabled = includeChart;
+  accountModal = buildAccountModal();
+  entryModal = buildEntryModal();
   selectedTab = initialTab;
   if (selectedTab < 0) {
     selectedTab = 0;
@@ -686,6 +968,9 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   .withGap(16)
   .withAlign(layout.Align.STRETCH);
   let scroll = ui.Scroll(0, ui.Padding(24, main)).withAutoViewport();
-  return ui.Window("Econova · Panel contable", WIDTH, HEIGHT,
+  let window = ui.Window("Econova · Panel contable", WIDTH, HEIGHT,
   ui.Panel(background, 0, scroll)).withResponsive();
+  _ = window.withOverlay(ui.Overlay([accountModal, entryModal]), 0, 0);
+  rootWindow = window;
+  return window;
 }

@@ -74,6 +74,7 @@ for command in journalCommands {
 assertEq(journalText.contains("Apertura de ejercicio"), true);
 assertEq(journalText.contains("Caja + banco"), false);
 assertEq(journalText.contains("Posición patrimonial"), false);
+assertEq(journalText.contains("+ Nuevo comprobante"), true);
 
 var classifierX = 0;
 var classifierY = 0;
@@ -100,6 +101,7 @@ assertEq(classifierText.contains("Activo"), true);
 assertEq(classifierText.contains("deudora"), true);
 assertEq(classifierText.contains("Caja + banco"), false);
 assertEq(classifierText.contains("Posición patrimonial"), false);
+assertEq(classifierText.contains("+ Nueva cuenta"), true);
 
 var tabX = 0;
 var tabY = 0;
