@@ -201,13 +201,31 @@ fn positionCard(): any {
   ]));
 }
 
+fn cashChart(): any {
+  if (ui.Sparkline == nil) {
+    let points = cashSeries();
+    var maximum = 1;
+    for point in points {
+      if (point > maximum) {
+        maximum = point;
+      }
+    }
+    var bars = [];
+    for point in points {
+      bars = bars + [ui.ProgressBar(point, maximum)];
+    }
+    return ui.Column(6, bars);
+  }
+  return ui.Sparkline(cashSeries(), 620, 110)
+  .withStyle(accent, surface)
+  .withLineWidth(2)
+  .withLastPoint(true);
+}
+
 fn summaryTab(includeChart: bool): any {
   let chartContent = includeChart
   ? ui.Column(8, [
-  ui.Sparkline(cashSeries(), 620, 110)
-  .withStyle(accent, surface)
-  .withLineWidth(2)
-  .withLastPoint(true),
+  cashChart(),
   ui.Row(24, [
   ui.Text("Caja " + amount(summary.cash), 11).withColor(muted),
   ui.Text("Banco " + amount(summary.bank), 11).withColor(muted),
