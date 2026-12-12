@@ -102,8 +102,7 @@ fn findEntry(book: map, id: string): any {
   return nil;
 }
 
-fn register(book: map, entry: map): map {
-  journal.validate(entry, book);
+fn _assignId(book: map, entry: map): string {
   var base = entry.id;
   if (base == nil || base == "") {
     base = journal.baseId(entry);
@@ -115,6 +114,94 @@ fn register(book: map, entry: map): map {
     suffix = suffix + 1;
   }
   entry.id = id;
+  return id;
+}
+
+fn _nextNumber(book: map): int {
+  var highest = 0;
+  for entry in book.entries {
+    if (entry.number != nil && int(entry.number) > highest) {
+      highest = int(entry.number);
+    }
+  }
+  return highest + 1;
+}
+
+fn register(book: map, entry: map): map {
+  journal.validate(entry, book);
+  _ = _assignId(book, entry);
+  entry.posted = true;
+  entry.number = _nextNumber(book);
+  book.entries[len(book.entries)] = entry;
+  return entry;
+}
+
+// Captures an entry without moving it to the ledger. Drafts do not affect
+// balances or reports until `postEntry` assigns their consecutive number.
+fn saveDraft(book: map, entry: map): map {
+  journal.validate(entry, book);
+  _ = _assignId(book, entry);
+  entry.posted = false;
+  entry.number = 0;
+  book.entries[len(book.entries)] = entry;
+  return entry;
+}
+
+fn updateDraft(book: map, id: string, entry: map): map {
+  journal.validate(entry, book);
+  var index = 0;
+  while (index < len(book.entries)) {
+    if (book.entries[index].id == id) {
+      if (book.entries[index].posted != false) {
+        panic("libro: el asiento '" + id + "' ya fue posteado");
+      }
+      entry.id = id;
+      entry.posted = false;
+      entry.number = 0;
+      book.entries[index] = entry;
+      return entry;
+    }
+    index = index + 1;
+  }
+  panic("libro: no existe el asiento '" + id + "'");
+  return entry;
+}
+
+fn deleteDraft(book: map, id: string): void {
+  var index = 0;
+  while (index < len(book.entries)) {
+    if (book.entries[index].id == id) {
+      if (book.entries[index].posted != false) {
+        panic("libro: no se puede borrar el asiento posteado '" + id + "'");
+      }
+      book.entries.removeAt(index);
+      return;
+    }
+    index = index + 1;
+  }
+  panic("libro: no existe el asiento '" + id + "'");
+}
+
+fn postEntry(book: map, id: string): map {
+  let entry = findEntry(book, id);
+  if (entry == nil) {
+    panic("libro: no existe el asiento '" + id + "'");
+  }
+  if (entry.voided == true) {
+    panic("libro: el asiento '" + id + "' está anulado");
+  }
+  if (entry.posted != false) {
+    panic("libro: el asiento '" + id + "' ya fue posteado");
+  }
+  journal.validate(entry, book);
+  entry.posted = true;
+  entry.number = _nextNumber(book);
+  return entry;
+}
+
+// Restores an entry loaded from persistence without changing its state.
+fn restore(book: map, entry: map): map {
+  journal.validate(entry, book);
   book.entries[len(book.entries)] = entry;
   return entry;
 }
@@ -135,6 +222,9 @@ fn voidEntry(book: map, id: string): map {
   }
   if (original.voided == true) {
     panic("libro: el asiento '" + id + "' ya está anulado");
+  }
+  if (original.posted == false) {
+    panic("libro: el asiento '" + id + "' es un borrador; elimínelo en lugar de anularlo");
   }
   let reversal = journal.create(original.date,
   "Anulación de asiento " + id + ": " + original.description,
@@ -168,7 +258,7 @@ fn accountBalance(book: map, code: string, to: string): any {
   account(book, code);
   var total = money.zero();
   for entry in book.entries {
-    if (!_upToDate(entry.date, to)) {
+    if (entry.posted == false || !_upToDate(entry.date, to)) {
       continue;
     }
     for item in entry.lines {
@@ -185,7 +275,7 @@ fn accountMovement(book: map, code: string, from: string, to: string): map {
   var debit = money.zero();
   var credit = money.zero();
   for entry in book.entries {
-    if (!_inRange(entry.date, from, to)) {
+    if (entry.posted == false || !_inRange(entry.date, from, to)) {
       continue;
     }
     for item in entry.lines {
@@ -205,7 +295,7 @@ fn openingBalance(book: map, code: string, from: string): any {
   }
   var total = money.zero();
   for entry in book.entries {
-    if (!_before(entry.date, from)) {
+    if (entry.posted == false || !_before(entry.date, from)) {
       continue;
     }
     for item in entry.lines {
@@ -349,6 +439,17 @@ fn _entryOrder(left: any, right: any): bool {
 fn sortedEntries(book: map, from: string, to: string): array {
   let found = [];
   for entry in book.entries {
+    if (entry.posted != false && _inRange(entry.date, from, to)) {
+      found[len(found)] = entry;
+    }
+  }
+  found.sort(_entryOrder);
+  return found;
+}
+
+fn allEntries(book: map, from: string, to: string): array {
+  let found = [];
+  for entry in book.entries {
     if (_inRange(entry.date, from, to)) {
       found[len(found)] = entry;
     }
@@ -407,7 +508,7 @@ fn partyBalance(book: map, id: string, to: string): any {
   party(book, id);
   var total = money.zero();
   for entry in book.entries {
-    if (!_upToDate(entry.date, to)) {
+    if (entry.posted == false || !_upToDate(entry.date, to)) {
       continue;
     }
     for item in entry.lines {
@@ -426,7 +527,7 @@ fn partyBalanceBefore(book: map, id: string, from: string): any {
   }
   var total = money.zero();
   for entry in book.entries {
-    if (!_before(entry.date, from)) {
+    if (entry.posted == false || !_before(entry.date, from)) {
       continue;
     }
     for item in entry.lines {
@@ -450,6 +551,11 @@ fn closeYear(book: map, year: int, date: string): map {
   }
   let start = key + "-01-01";
   let end = key + "-12-31";
+  for entry in book.entries {
+    if (entry.posted == false && entry.date[0: 4] == key) {
+      panic("cierre: hay comprobantes en borrador del ejercicio " + key);
+    }
+  }
   let day = len(date.trim()) == 0 ? end : journal.normalizeDate(date);
   if (day[0: 4] != key) {
     panic("cierre: la fecha del cierre debe pertenecer al ejercicio " + key);
@@ -543,6 +649,8 @@ fn summary(book: map, to: string): map {
     accounts: len(book.accounts),
     parties: len(book.parties),
     entries: len(book.entries),
+    postedEntries: len(sortedEntries(book, "", "")),
+    drafts: len(book.entries) - len(sortedEntries(book, "", "")),
     invoices: len(book.invoices),
     available: cash.add(bank).setScale(2, "HALF_UP"),
     cash: cash,

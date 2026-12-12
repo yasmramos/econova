@@ -103,7 +103,19 @@ fn create(date: string, description: string, reference: string, entryType: strin
     type: kind,
     lines: normalized,
     voided: false,
+    posted: false,
+    number: 0,
   };
+}
+
+fn statusName(entry: map): string {
+  if (entry.voided == true) {
+    return "ANULADO";
+  }
+  if (entry.posted == false) {
+    return "BORRADOR";
+  }
+  return "POSTEADO";
 }
 
 fn totalDebit(entry: map): any {
@@ -217,6 +229,8 @@ fn toJson(entry: map): map {
     lines: lines,
     voided: entry.voided == true,
     voidedBy: entry.voidedBy == nil ? "" : entry.voidedBy,
+    posted: entry.posted == true,
+    number: entry.number == nil ? 0 : entry.number,
   };
 }
 
@@ -236,6 +250,10 @@ fn fromJson(data: any): map {
   entry.id = data.id == nil ? "" : data.id;
   entry.voided = data.voided == true;
   entry.voidedBy = data.voidedBy == nil ? "" : data.voidedBy;
+  // Books written before the draft/posting workflow have no `posted` field;
+  // their entries were already in the ledger.
+  entry.posted = data.posted == nil ? true : data.posted == true;
+  entry.number = data.number == nil ? 0 : int(data.number);
   return entry;
 }
 

@@ -42,6 +42,16 @@ let voidable = book.entries[1];
 assertEq(cli.run(["comprobante", voidable.id, "-d", path]), 0);
 assertEq(cli.run(["asiento", "anular", voidable.id, "-d", path]), 0);
 
+// Drafts are captured without reaching the ledger and can be deleted.
+assertEq(cli.run(["asiento", "borrador", "2026-01-02", "Borrador",
+"1010:1:", "3000::1", "-d", path]), 0);
+let withDraft = persistence.load(path);
+let draft = withDraft.entries[len(withDraft.entries) - 1];
+assertEq(draft.posted, false);
+assertEq(cli.run(["asiento", "eliminar", draft.id, "-d", path]), 0);
+assertEq(len(persistence.load(path).entries), len(withDraft.entries) - 1);
+assertEq(cli.run(["asiento", "eliminar", voidable.id, "-d", path]), 1);
+
 assertEq(cli.run(["factura", "venta", "0001-2026", "C1", "2026-01-03",
 "Servicio|4100|1|50|21", "-d", path]), 0);
 assertEq(cli.run(["factura", "listar", "-d", path]), 0);

@@ -100,7 +100,7 @@ fn _bookFromJson(data: any): map {
     }
   }
   for item in data.entries {
-    ledger.register(book, journal.fromJson(item));
+    ledger.restore(book, journal.fromJson(item));
   }
   if (data.invoices != nil) {
     for item in data.invoices {

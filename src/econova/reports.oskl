@@ -113,6 +113,13 @@ fn _yesNo(value: bool): string {
   return value ? "sí" : "NO";
 }
 
+fn _voucherLabel(entry: map): string {
+  if (entry.number != nil && int(entry.number) > 0) {
+    return "#" + str(int(entry.number)).padStart(6, "0") + "  " + entry.id;
+  }
+  return entry.id;
+}
+
 fn _accountRow(out: Output, code: string, name: string, amount: any): void {
   out.line(code.padEnd(6) + "  " + _name(name, ACCOUNT_WIDTH) + "  " + _amount(amount));
 }
@@ -231,7 +238,8 @@ fn journalReport(book: map, from: string, to: string, color: bool): string {
     if (len(entry.reference) > 0) {
       reference = "  [" + entry.reference + "]";
     }
-    out.subtitle(mark + entry.date + "  " + entry.id + "  " + entry.description + reference);
+    out.subtitle(mark + entry.date + "  " + _voucherLabel(entry) + "  "
+    + entry.description + reference);
     for item in entry.lines {
       let account = book.byCode[item.account];
       let name = account == nil ? "" : account.name;
@@ -391,7 +399,8 @@ fn summary(book: map, to: string, color: bool): string {
   _header(out, book, "Resumen ejecutivo", "", to);
   out.line("Cuentas: " + str(report.accounts)
   + "    Terceros: " + str(report.parties)
-  + "    Asientos: " + str(report.entries)
+  + "    Asientos posteados: " + str(report.postedEntries)
+  + "    Borradores: " + str(report.drafts)
   + "    Facturas: " + str(report.invoices));
   out.blank();
   out.subtitle("Tesorería y capital de trabajo");
@@ -423,10 +432,10 @@ fn voucher(book: map, id: string, color: bool): string {
   }
   let out = Output(color);
   _header(out, book, "Comprobante de asiento", "", "");
-  out.subtitle(entry.date + "  " + entry.id + "  " + entry.description);
+  out.subtitle(entry.date + "  " + _voucherLabel(entry) + "  " + entry.description);
   out.line("Tipo: " + journal.typeName(entry.type)
   + "    Referencia: " + (len(entry.reference) == 0 ? "-" : entry.reference)
-  + "    Estado: " + (entry.voided == true ? "ANULADO" : "vigente"));
+  + "    Estado: " + journal.statusName(entry));
   out.blank();
   out.line("Cuenta  Detalle                                 Debe          Haber");
   out.separator();

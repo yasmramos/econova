@@ -71,7 +71,14 @@ var accountDetailMeta: any = nil;
 var accountActionError: any = nil;
 var selectedEntryIndex = -1;
 var entryEditId = "";
+var entryEditDraft = false;
+var entrySubmitButton: any = nil;
 var journalActionError: any = nil;
+var journalActions: any = nil;
+var journalEditButton: any = nil;
+var journalPostButton: any = nil;
+var journalDeleteButton: any = nil;
+var journalVoidButton: any = nil;
 var rootWindow: any = nil;
 var chartEnabled = true;
 var dataPath = "";
@@ -650,7 +657,9 @@ fn openEntryForm(): void {
     return;
   }
   entryEditId = "";
+  entryEditDraft = false;
   entryModal.title = "Nuevo comprobante";
+  entrySubmitButton.label = "Guardar borrador";
   resetField(entryDateField, "2026-01-31");
   resetField(entryDescriptionField, "");
   resetField(entryReferenceField, "");
@@ -727,7 +736,9 @@ fn openEntryEdit(index: int): void {
     return;
   }
   entryEditId = entry.id;
-  entryModal.title = "Editar comprobante";
+  entryEditDraft = entry.posted == false;
+  entryModal.title = entryEditDraft ? "Editar borrador" : "Editar comprobante";
+  entrySubmitButton.label = entryEditDraft ? "Guardar borrador" : "Registrar corrección";
   resetField(entryDateField, entry.date);
   resetField(entryDescriptionField, entry.description);
   resetField(entryReferenceField, entry.reference);
@@ -739,6 +750,42 @@ fn openEntryEdit(index: int): void {
   layoutRoot();
 }
 
+fn postSelectedEntry(): void {
+  if (selectedEntryIndex < 0 || selectedEntryIndex >= len(journalEntries)) {
+    journalActionError.content = "Seleccione un comprobante para postear.";
+    layoutRoot();
+    return;
+  }
+  let entry = journalEntries[selectedEntryIndex];
+  if (entry.posted != false) {
+    journalActionError.content = "El comprobante ya está posteado.";
+    layoutRoot();
+    return;
+  }
+  _ = ledger.postEntry(book, entry.id);
+  persistMutation();
+  selectedEntryIndex = -1;
+  refreshAfterMutation(1);
+}
+
+fn deleteSelectedDraft(): void {
+  if (selectedEntryIndex < 0 || selectedEntryIndex >= len(journalEntries)) {
+    journalActionError.content = "Seleccione un borrador para eliminar.";
+    layoutRoot();
+    return;
+  }
+  let entry = journalEntries[selectedEntryIndex];
+  if (entry.posted != false) {
+    journalActionError.content = "Sólo se eliminan borradores; un asiento posteado se anula.";
+    layoutRoot();
+    return;
+  }
+  ledger.deleteDraft(book, entry.id);
+  persistMutation();
+  selectedEntryIndex = -1;
+  refreshAfterMutation(1);
+}
+
 fn voidSelectedEntry(): void {
   if (selectedEntryIndex < 0 || selectedEntryIndex >= len(journalEntries)) {
     journalActionError.content = "Seleccione un comprobante para anular.";
@@ -748,6 +795,11 @@ fn voidSelectedEntry(): void {
   let entry = journalEntries[selectedEntryIndex];
   if (entry.voided == true) {
     journalActionError.content = "El comprobante ya está anulado.";
+    layoutRoot();
+    return;
+  }
+  if (entry.posted == false) {
+    journalActionError.content = "Un borrador se elimina; no se anula.";
     layoutRoot();
     return;
   }
@@ -812,9 +864,13 @@ fn saveEntryForm(): void {
   journal.debitLine(debit, parsed.value),
   journal.creditLine(credit, parsed.value),
   ]);
-  _ = ledger.register(book, entry);
-  if (len(entryEditId) > 0) {
+  if (len(entryEditId) > 0 && entryEditDraft) {
+    _ = ledger.updateDraft(book, entryEditId, entry);
+  } else if (len(entryEditId) > 0) {
+    _ = ledger.register(book, entry);
     _ = ledger.voidEntry(book, entryEditId);
+  } else {
+    _ = ledger.saveDraft(book, entry);
   }
   persistMutation();
   closeEntryForm();
@@ -876,7 +932,7 @@ fn buildEntryModal(): any {
   entryAmountField = ui.TextField("", "0,00", (value: string) => nil);
   entryErrorText = ui.Text("", 11).withColor(danger).withWrap();
   let cancel = ui.Button("Cancelar", () => closeEntryForm());
-  let save = primaryButton("Registrar", () => saveEntryForm());
+  entrySubmitButton = primaryButton("Guardar borrador", () => saveEntryForm());
   let modal = ui.Modal("Nuevo comprobante", ui.Column(10, [
   ui.FormField("Fecha", entryDateField),
   ui.FormField("Descripción", entryDescriptionField),
@@ -885,10 +941,27 @@ fn buildEntryModal(): any {
   ui.FormField("Cuenta acreedora", entryCreditSelect),
   ui.FormField("Importe", entryAmountField),
   entryErrorText,
-  ui.Row(8, [cancel, save]),
+  ui.Row(8, [cancel, entrySubmitButton]),
   ]), 520, 580, () => closeEntryForm());
   modal.hide();
   return modal;
+}
+
+fn journalEntryStatus(entry: any): string {
+  if (entry.voided == true) {
+    return "Anulada";
+  }
+  if (entry.posted == false) {
+    return "Borrador";
+  }
+  return "Posteada";
+}
+
+fn journalVoucherLabel(entry: any): string {
+  if (entry.number != nil && int(entry.number) > 0) {
+    return "#" + str(int(entry.number)).padStart(6, "0");
+  }
+  return entry.id;
 }
 
 fn journalRows(): array {
@@ -896,11 +969,11 @@ fn journalRows(): array {
   for entry in journalEntries {
     rows[len(rows)] = [
     shortDate(entry.date),
-    entry.id,
+    journalVoucherLabel(entry),
     entry.description,
     journal.typeName(entry.type),
     amount(journal.totalDebit(entry)),
-    entry.voided == true ? "Anulada" : "Registrada",
+    journalEntryStatus(entry),
     ];
   }
   return rows;
@@ -927,12 +1000,21 @@ fn showJournalEntry(index: int): void {
   }
   let entry = journalEntries[index];
   selectedEntryIndex = index;
-  journalDetailTitle.content = entry.id + " · " + journal.typeName(entry.type);
+  journalDetailTitle.content = journalVoucherLabel(entry) + " · "
+  + journal.typeName(entry.type);
   journalDetailMeta.content = longDate(entry.date) + " · " + entry.description
   + (len(entry.reference) == 0 ? "" : " · " + entry.reference)
-  + (entry.voided == true ? " · Anulada" : "");
+  + " · " + journalEntryStatus(entry);
   journalDetailTable.rows = journalLineRows(entry);
   journalActionError.content = "";
+  if (entry.voided == true) {
+    journalActions.children = [];
+  } else if (entry.posted == false) {
+    journalActions.children = [journalEditButton, journalPostButton,
+    journalDeleteButton];
+  } else {
+    journalActions.children = [journalEditButton, journalVoidButton];
+  }
 }
 
 fn journalTab(): any {
@@ -954,18 +1036,23 @@ fn journalTab(): any {
   .withAlignments(["left", "left", "left", "left", "right", "center"])
   .withSize(11)
   .withRowHeight(24);
-  let edit = ui.Button("Editar", () => openEntryEdit(selectedEntryIndex));
-  let voidButton = ui.Button("Anular", () => voidSelectedEntry())
+  journalEditButton = ui.Button("Editar", () => openEntryEdit(selectedEntryIndex));
+  journalPostButton = ui.Button("Postear", () => postSelectedEntry())
+  .withStyle(success, surface);
+  journalDeleteButton = ui.Button("Eliminar", () => deleteSelectedDraft())
   .withStyle(danger, surface);
+  journalVoidButton = ui.Button("Anular", () => voidSelectedEntry())
+  .withStyle(danger, surface);
+  journalActions = ui.Row(8, []);
   let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
   journalDetailTitle,
   journalDetailMeta,
   journalActionError,
-  ui.Row(8, [edit, voidButton]),
+  journalActions,
   journalDetailTable,
   ])).withRadius(8);
   return card("Comprobantes de Operaciones", ui.Column(10, [
-  sectionHeader("Asientos registrados en el libro diario.",
+  sectionHeader("Borradores y asientos posteados en el libro diario.",
   primaryButton("+ Nuevo comprobante", () => openEntryForm())),
   ui.Scroll(300, journalTable),
   detail,
@@ -992,7 +1079,7 @@ fn accountRows(): array {
 }
 
 fn accountTypeSummary(): string {
-  var counts = [0, 0, 0, 0, 0];
+  let counts = [0, 0, 0, 0, 0];
   for account in book.accounts {
     counts[account.type] = counts[account.type] + 1;
   }
@@ -1199,7 +1286,7 @@ fn loadBook(source: any): void {
   vat = invoices.vatSummary(book, "", "");
   invoiceData = invoices.list(book, "");
   partyData = parties.sorted(book.parties);
-  journalEntries = ledger.sortedEntries(book, "", "");
+  journalEntries = ledger.allEntries(book, "", "");
   currency = book.company.currency;
 }
 

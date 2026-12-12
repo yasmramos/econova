@@ -59,12 +59,26 @@ assert(clickText("Comprobantes de Operaciones"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
 assert(clickText("+ Nuevo comprobante"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(replaceLast("2026-01-31", "2026-01-20"), true);
 assertEq(typeInto("Descripción del comprobante", "Venta de servicios"), true);
 assertEq(typeInto("0,00", "1500.00"), true);
-assert(clickText("Registrar"));
+assert(clickText("Guardar borrador"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
 assertEq(pageText().contains("Venta de servicios"), true);
 assertEq(pageText().contains("$ 1.500,00"), true);
+assertEq(pageText().contains("Borrador"), true);
+
+// The draft exposes Postear and Eliminar; posting moves it to the ledger.
+_ = clickText("Venta de servicios");
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Postear"), true);
+assertEq(pageText().contains("Eliminar"), true);
+assert(clickText("Postear"));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Posteada"), true);
+_ = clickText("Venta de servicios");
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assertEq(pageText().contains("Anular"), true);
 
 // Add a new account from the Clasificador view.
 assert(clickText("Clasificador de Cuentas"));
@@ -83,6 +97,7 @@ var savedEntry = false;
 for entry in saved.entries {
   if (entry.description == "Venta de servicios") {
     savedEntry = true;
+    assertEq(entry.posted, true);
   }
 }
 assertEq(savedEntry, true);
@@ -127,7 +142,7 @@ assert(clickText("Editar"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
 assertEq(pageText().contains("Editar comprobante"), true);
 assertEq(replaceLast("Sueldos de enero", "Sueldos de enero ajustados"), true);
-assert(clickText("Registrar"));
+assert(clickText("Registrar corrección"));
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
 assertEq(pageText().contains("Sueldos de enero ajustados"), true);
 assertEq(pageText().contains("Anulada"), true);
