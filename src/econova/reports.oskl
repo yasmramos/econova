@@ -425,6 +425,28 @@ fn summary(book: map, to: string, color: bool): string {
   return out.toString();
 }
 
+fn _periodOrder(left: any, right: any): bool {
+  return left < right;
+}
+
+fn periods(book: map, color: bool): string {
+  let out = Output(color);
+  _header(out, book, "Períodos contables", "", "");
+  let keys = [];
+  for key in book.periods {
+    keys[len(keys)] = key;
+  }
+  keys.sort(_periodOrder);
+  out.line("Período     Estado");
+  out.separator();
+  for key in keys {
+    out.line(key.padEnd(10) + "  " + (book.periods[key] == "closed" ? "cerrado" : "abierto"));
+  }
+  out.blank();
+  out.line("Cierre mensual: cerrar-mes <año> <mes>.");
+  return out.toString();
+}
+
 fn voucher(book: map, id: string, color: bool): string {
   let entry = ledger.findEntry(book, id);
   if (entry == nil) {

@@ -102,6 +102,8 @@ fn helpText(): string {
   + "  terceros                 Mayor auxiliar de terceros.\n"
   + "  cuenta-corriente <id>    Movimientos de un tercero.\n"
   + "  comprobante <id>         Detalle de un asiento.\n"
+  + "  cerrar-mes <año> <mes>   Cierra un mes y bloquea nuevos asientos.\n"
+  + "  periodos                 Lista los períodos abiertos y cerrados.\n"
   + "  cerrar <año> [fecha]     Cierra el ejercicio contra resultados acumulados.\n"
   + "  exportar <archivo.csv>   Exporta el diario a CSV.\n"
   + "  importar <archivo.csv>   Importa asientos desde CSV.\n"
@@ -486,6 +488,19 @@ fn _runWithBook(command: string, arguments: array, options: map, data: string): 
       panic(_usage("comprobante <id>"));
     }
     print(reports.voucher(book, arguments[0], color));
+    return 0;
+  }
+  if (command == "cerrar-mes") {
+    if (len(arguments) != 2) {
+      panic(_usage("cerrar-mes <año> <mes>"));
+    }
+    let result = ledger.closeMonth(book, int(arguments[0]), int(arguments[1]));
+    persistence.save(book, data);
+    print("Período " + result.key + " cerrado al " + result.date + ".");
+    return 0;
+  }
+  if (command == "periodos") {
+    print(reports.periods(book, color));
     return 0;
   }
   if (command == "cerrar") {

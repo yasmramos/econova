@@ -543,6 +543,61 @@ fn isPeriodOpen(book: map, year: int): bool {
   return book.periods[str(year)] != "closed";
 }
 
+fn _isLeapYear(year: int): bool {
+  return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+fn _daysInMonth(year: int, month: int): int {
+  if (month == 2) {
+    return _isLeapYear(year) ? 29 : 28;
+  }
+  if (month == 4 || month == 6 || month == 9 || month == 11) {
+    return 30;
+  }
+  return 31;
+}
+
+fn monthKey(year: int, month: int): string {
+  var text = str(month);
+  if (len(text) == 1) {
+    text = "0" + text;
+  }
+  return str(year) + "-" + text;
+}
+
+fn isMonthOpen(book: map, year: int, month: int): bool {
+  return book.periods[monthKey(year, month)] != "closed";
+}
+
+// Locks a month without creating a closing entry. Months must be closed in
+// order so the next open period is always the immediate one.
+fn closeMonth(book: map, year: int, month: int): map {
+  if (month < 1 || month > 12) {
+    panic("cierre: el mes debe estar entre 1 y 12");
+  }
+  let key = monthKey(year, month);
+  if (!isPeriodOpen(book, year)) {
+    panic("cierre: el ejercicio " + str(year) + " ya está cerrado");
+  }
+  if (!isMonthOpen(book, year, month)) {
+    panic("cierre: el período " + key + " ya está cerrado");
+  }
+  if (month > 1 && book.periods[monthKey(year, month - 1)] != "closed") {
+    panic("cierre: primero cierre el período " + monthKey(year, month - 1));
+  }
+  for entry in book.entries {
+    if (entry.date[0: 7] == key && entry.posted == false) {
+      panic("cierre: hay comprobantes en borrador en " + key);
+    }
+  }
+  var day = str(_daysInMonth(year, month));
+  if (len(day) == 1) {
+    day = "0" + day;
+  }
+  book.periods[key] = "closed";
+  return {year: year, month: month, key: key, date: key + "-" + day};
+}
+
 // Zeroes income and expense accounts and transfers the result to 3100.
 fn closeYear(book: map, year: int, date: string): map {
   let key = str(year);
