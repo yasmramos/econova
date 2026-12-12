@@ -133,7 +133,7 @@ make dashboard-smoke  # native window, one frame, SDL dummy driver
 make dashboard-native # builds the econova-ui binary
 ```
 
-The window has three tabs:
+The window has a collapsible sidebar with three sections:
 
 - **Resumen**: treasury, receivables, payables, VAT, result and balance-sheet
   position, plus a treasury trend chart.
@@ -141,11 +141,18 @@ The window has three tabs:
   filters and a detail card for the selected invoice.
 - **Terceros**: customers and suppliers with their closing balance.
 
+Use the `«` button to collapse the sidebar to an icon rail and `»` to expand it
+again. The active section is highlighted in blue.
+
 | Resumen | Facturas |
 | --- | --- |
 | ![Resumen](docs/screenshots/dashboard-resumen.png) | ![Facturas](docs/screenshots/dashboard-facturas.png) |
 | **Terceros** | **Detalle de factura** |
 | ![Terceros](docs/screenshots/dashboard-terceros.png) | ![Detalle de factura](docs/screenshots/dashboard-factura-detalle.png) |
+
+**Sidebar colapsado**
+
+![Sidebar colapsado](docs/screenshots/dashboard-sidebar-colapsado.png)
 
 The screenshots are captured from the native SDL3/Skia window (`make dashboard`),
 not from a browser or WebAssembly build.

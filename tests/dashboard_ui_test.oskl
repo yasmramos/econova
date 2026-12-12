@@ -58,4 +58,44 @@ for command in sales {
 assertEq(salesText.contains("V-0001-2026"), true);
 assertEq(salesText.contains("C-0001-2026"), false);
 
+var collapseX = 0;
+var collapseY = 0;
+for command in sales {
+  if (command.kind == "text" && command.text == "«") {
+    collapseX = command.x + command.w / 2;
+    collapseY = command.y + command.h / 2;
+  }
+}
+assert(collapseX > 0);
+assert(ui.click(root, collapseX, collapseY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let collapsed = ui.commands(root);
+var collapsedText = "";
+for command in collapsed {
+  if (command.kind == "text") {
+    collapsedText = collapsedText + command.text + "\n";
+  }
+}
+assertEq(dashboard.sidebarWidth(), 76);
+
+var expandX = 0;
+var expandY = 0;
+for command in collapsed {
+  if (command.kind == "text" && command.text == "»") {
+    expandX = command.x + command.w / 2;
+    expandY = command.y + command.h / 2;
+  }
+}
+assert(expandX > 0);
+assert(ui.click(root, expandX, expandY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let expanded = ui.commands(root);
+var expandedText = "";
+for command in expanded {
+  if (command.kind == "text") {
+    expandedText = expandedText + command.text + "\n";
+  }
+}
+assertEq(dashboard.sidebarWidth(), 224);
+
 print("dashboard_ui_test: ok");
