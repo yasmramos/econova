@@ -41,6 +41,11 @@ var invoiceTable: any = nil;
 var invoiceDetailTitle: any = nil;
 var invoiceDetailMeta: any = nil;
 var invoiceDetailAmounts: any = nil;
+var selectedTab = 0;
+var sidebarCollapsed = false;
+var sidebarPanel: any = nil;
+var contentArea: any = nil;
+var tabContents: array = [];
 
 fn card(title: string, child: any): any {
   let value = ui.Card(title, child)
@@ -110,9 +115,99 @@ fn resultItem(label: string, value: any, color: int): any {
   ]).withFlex(1, 1, -1);
 }
 
+fn navLabel(index: int): string {
+  if (!sidebarCollapsed) {
+    if (index == 0) {
+      return "Resumen";
+    }
+    if (index == 1) {
+      return "Facturas";
+    }
+    return "Terceros";
+  }
+  if (index == 0) {
+    return "R";
+  }
+  if (index == 1) {
+    return "F";
+  }
+  return "T";
+}
+
+fn navButton(index: int): any {
+  let active = selectedTab == index;
+  let button = ui.Button(navLabel(index), () => selectTab(index));
+  button.size = 13;
+  button.withStyle(active ? accent : 0xFF0F172A,
+  active ? surface : headerMuted);
+  return button;
+}
+
+fn sidebarContent(): any {
+  let brand = sidebarCollapsed
+  ? ui.Text("E", 22).withColor(headerInk)
+  : ui.Column(2, [
+  ui.Text("ECONOVA", 18).withColor(headerInk),
+  ui.Text("Panel contable", 10).withColor(headerMuted),
+  ]);
+  let toggle = ui.Button(sidebarCollapsed ? "»" : "«", () => toggleSidebar());
+  toggle.size = 14;
+  toggle.withStyle(0xFF1E293B, headerMuted);
+  let top = layout.FlexLayout(layout.Direction.ROW,
+  [brand.withFlex(1, 1, -1), toggle])
+  .withGap(8)
+  .withAlign(layout.Align.CENTER);
+  let nav = layout.FlexLayout(layout.Direction.COLUMN,
+  [navButton(0), navButton(1), navButton(2)])
+  .withGap(6);
+  let footer = ui.Text(sidebarCollapsed ? "0.7" : "Oskel 0.7.0", 10)
+  .withColor(headerMuted);
+  return layout.FlexLayout(layout.Direction.COLUMN, [
+  top,
+  nav,
+  ui.Spacer(0).withFlex(1, 1, -1),
+  footer,
+  ]).withGap(18);
+}
+
+fn sidebar(): any {
+  sidebarPanel = ui.Panel(0xFF0F172A, 14, sidebarContent()).withRadius(16);
+  sidebarPanel.withSize(sidebarCollapsed ? 76 : 224, HEIGHT - 48);
+  return sidebarPanel;
+}
+
+fn sidebarWidth(): int {
+  if (sidebarPanel == nil) {
+    return 0;
+  }
+  return sidebarPanel.w;
+}
+
+fn toggleSidebar(): void {
+  sidebarCollapsed = !sidebarCollapsed;
+  if (sidebarPanel != nil) {
+    sidebarPanel.withSize(sidebarCollapsed ? 76 : 224, HEIGHT - 48);
+    sidebarPanel.child = sidebarContent();
+  }
+}
+
+fn selectTab(index: int): void {
+  if (index < 0 || index >= len(tabContents)) {
+    return;
+  }
+  selectedTab = index;
+  if (contentArea != nil) {
+    contentArea.children = [tabContents[index]];
+  }
+  if (sidebarPanel != nil) {
+    sidebarPanel.child = sidebarContent();
+  }
+}
+
 fn header(): any {
-  let title = ui.Text("ECONOVA", viewWidth < 600 ? 22 : 26).withColor(headerInk);
-  let subtitle = ui.Text("Panel contable · " + book.company.name, 13)
+  let title = ui.Text("Panel contable", viewWidth < 600 ? 22 : 26)
+  .withColor(headerInk);
+  let subtitle = ui.Text(book.company.name + " · Ejercicio 2026", 13)
   .withColor(headerMuted)
   .withWrap();
   let period = ui.Badge("Ejercicio 2026")
@@ -201,13 +296,31 @@ fn positionCard(): any {
   ]));
 }
 
+fn cashChart(): any {
+  if (ui.Sparkline == nil) {
+    let points = cashSeries();
+    var maximum = 1;
+    for point in points {
+      if (point > maximum) {
+        maximum = point;
+      }
+    }
+    var bars = [];
+    for point in points {
+      bars = bars + [ui.ProgressBar(point, maximum)];
+    }
+    return ui.Column(6, bars);
+  }
+  return ui.Sparkline(cashSeries(), 620, 110)
+  .withStyle(accent, surface)
+  .withLineWidth(2)
+  .withLastPoint(true);
+}
+
 fn summaryTab(includeChart: bool): any {
   let chartContent = includeChart
   ? ui.Column(8, [
-  ui.Sparkline(cashSeries(), 620, 110)
-  .withStyle(accent, surface)
-  .withLineWidth(2)
-  .withLastPoint(true),
+  cashChart(),
   ui.Row(24, [
   ui.Text("Caja " + amount(summary.cash), 11).withColor(muted),
   ui.Text("Banco " + amount(summary.bank), 11).withColor(muted),
@@ -375,16 +488,27 @@ fn loadBook(source: any): void {
 // tab. The caller owns the returned root and runs it with `std.ui.window`.
 fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   loadBook(source);
+  selectedTab = initialTab;
+  if (selectedTab < 0) {
+    selectedTab = 0;
+  }
+  if (selectedTab >= 3) {
+    selectedTab = 2;
+  }
+  tabContents = [summaryTab(includeChart), invoicesTab(), partiesTab()];
+  contentArea = ui.Column(0, [tabContents[selectedTab]]);
   let body = ui.Column(16, [
   header(),
   kpis(),
   resultStrip(),
-  ui.TabView(["Resumen", "Facturas", "Terceros"],
-  [summaryTab(includeChart), invoicesTab(), partiesTab()], initialTab,
-  (index: int) => nil),
+  contentArea,
   footer(),
   ]);
-  let scroll = ui.Scroll(0, ui.Padding(24, body)).withAutoViewport();
+  let main = layout.FlexLayout(layout.Direction.ROW,
+  [sidebar(), body.withFlex(1, 1, -1)])
+  .withGap(16)
+  .withAlign(layout.Align.STRETCH);
+  let scroll = ui.Scroll(0, ui.Padding(24, main)).withAutoViewport();
   return ui.Window("Econova · Panel contable", WIDTH, HEIGHT,
   ui.Panel(background, 0, scroll)).withResponsive();
 }
