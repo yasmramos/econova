@@ -1,0 +1,26 @@
+import econova.demo as demo;
+import econova.reports as reports;
+
+let book = demo.book();
+let balance = reports.trialBalance(book, "", "", false);
+assertEq(balance.contains("ECONOVA · SISTEMA CONTABLE"), true);
+assertEq(balance.contains("Estudio Nova S.A."), true);
+assertEq(balance.contains("Balance de comprobación"), true);
+assertEq(balance.contains("Período: completo"), true);
+assertEq(balance.contains("Emitido: "), true);
+assertEq(balance.contains("Página 1 de 1"), true);
+
+let longReport = reports.Output(false);
+longReport.setHeader(["HEADER", "EMITIDO"]);
+var line = 0;
+while (line < 120) {
+  longReport.line("detalle " + str(line));
+  line = line + 1;
+}
+let paginated = longReport.toString();
+assertEq(paginated.contains("Página 1 de 3"), true);
+assertEq(paginated.contains("Página 2 de 3"), true);
+assertEq(paginated.contains("Página 3 de 3"), true);
+assertEq(len(paginated.split("HEADER")), 4);
+
+print("report_metadata_test: ok");

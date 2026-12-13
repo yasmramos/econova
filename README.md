@@ -61,7 +61,8 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
 - **Reports**: trial balance (totals and balances), income statement, statement
   of financial position, journal, general ledger, VAT summary with invoice
   detail, third-party subsidiary ledger, account current, entry voucher and
-  invoice list/detail.
+  invoice list/detail. Every page carries the entity, report title, period,
+  print date and page number.
 - **Three-year historical file**: lists posted vouchers from the current and
   the two previous fiscal years, with their lines, status and totals.
 - **JSON persistence** with amounts as decimal text and **CSV** for the journal
@@ -390,10 +391,10 @@ Implemented in Econova:
 - closed fiscal years and months reject new entries;
 - monthly closing in order, with drafts blocking the close;
 - annual closing blocked while drafts remain;
+- report pages with entity, title, period, print date and page numbering;
 - a dedicated three-year historical file for posted vouchers.
 
-Still pending from the resolution: explicit report page numbering and print
-dates.
+Still pending from the resolution: none.
 
 ## Project structure
 

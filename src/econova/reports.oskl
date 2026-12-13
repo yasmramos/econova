@@ -1,5 +1,6 @@
 // Text reports over the ledger; Output wraps StringWriter and optional color.
 
+import std.datetime;
 import std.io.StringWriter;
 import std.strings;
 import std.terminal;
@@ -13,15 +14,18 @@ import econova.ledger as ledger;
 const ACCOUNT_WIDTH = 34;
 const AMOUNT_WIDTH = 15;
 const DESCRIPTION_WIDTH = 32;
+const PAGE_BODY_LINES = 52;
 
 // Color changes only headings, so redirected reports stay plain text.
 class Output {
   w: any;
   color: bool;
+  header: array;
 
   fn init(color: bool): void {
     self.w = StringWriter();
     self.color = color;
+    self.header = [];
   }
 
   fn title(text: string): void {
@@ -49,12 +53,60 @@ class Output {
     self.w.writeln("");
   }
 
+  fn setHeader(lines: array): void {
+    self.header = lines;
+    for line in lines {
+      self.w.writeln(line);
+    }
+  }
+
   fn separator(): void {
     self.w.writeln("-------------------------------------------------------------------------------");
   }
 
   fn toString(): string {
-    return self.w.toString();
+    let lines = self.w.toString().split("\n");
+    if (len(lines) > 0 && lines[len(lines) - 1] == "") {
+      lines.removeAt(len(lines) - 1);
+    }
+    let body = [];
+    var index = len(self.header);
+    while (index < len(lines)) {
+      body[len(body)] = lines[index];
+      index = index + 1;
+    }
+    var pages = 0;
+    var cursor = 0;
+    while (cursor < len(body)) {
+      pages = pages + 1;
+      cursor = cursor + PAGE_BODY_LINES;
+    }
+    if (pages == 0) {
+      pages = 1;
+    }
+    var result = "";
+    var page = 1;
+    while (page <= pages) {
+      if (page > 1) {
+        result = result + "\n";
+      }
+      for line in self.header {
+        result = result + line + "\n";
+      }
+      result = result + "\n";
+      var offset = (page - 1) * PAGE_BODY_LINES;
+      var end = offset + PAGE_BODY_LINES;
+      if (end > len(body)) {
+        end = len(body);
+      }
+      while (offset < end) {
+        result = result + body[offset] + "\n";
+        offset = offset + 1;
+      }
+      result = result + "\nPágina " + str(page) + " de " + str(pages) + "\n";
+      page = page + 1;
+    }
+    return result;
   }
 }
 
@@ -72,16 +124,22 @@ fn _period(from: string, to: string): string {
 }
 
 fn _header(out: Output, book: map, title: string, from: string, to: string): void {
-  out.title("ECONOVA · SISTEMA CONTABLE");
+  let first = out.color
+  ? terminal.style("ECONOVA · SISTEMA CONTABLE", "bold", "cyan")
+  : "ECONOVA · SISTEMA CONTABLE";
   let company = book.company;
   var taxId = company.name;
   if (len(company.taxId) > 0) {
     taxId = taxId + "  ·  " + company.taxId;
   }
-  out.line(taxId);
-  out.line(title);
-  out.line("Período: " + _period(from, to));
-  out.blank();
+  let printed = datetime.format(datetime.today(), "%Y-%m-%d");
+  out.setHeader([
+  first,
+  taxId,
+  title,
+  "Período: " + _period(from, to),
+  "Emitido: " + printed,
+  ]);
 }
 
 fn _name(text: string, width: int): string {
