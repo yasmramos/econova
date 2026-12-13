@@ -867,6 +867,12 @@ fn saveEntryForm(): void {
     layoutRoot();
     return;
   }
+  let month = date[0: 7];
+  if (book.periods[month] == "closed") {
+    entryErrorText.content = "El período " + month + " está cerrado.";
+    layoutRoot();
+    return;
+  }
   if (len(entryEditId) > 0) {
     let original = ledger.findEntry(book, entryEditId);
     if (original == nil || original.voided == true) {

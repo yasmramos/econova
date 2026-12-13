@@ -81,6 +81,11 @@ assertEq(cli.run(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "-d", pa
 assertEq(cli.run(["importar", csvPath, "-d", path2]), 0);
 assertEq(len(persistence.load(path2).entries), 5);
 
+assertEq(cli.run(["periodos", "-d", path]), 0);
+assertEq(cli.run(["cerrar-mes", "2026", "1", "-d", path]), 0);
+assertEq(cli.run(["asiento", "2026-01-20", "Tarde", "1010:1:", "3000::1", "-d", path]), 1);
+assertEq(cli.run(["cerrar-mes", "2026", "2", "-d", path]), 0);
+assertEq(cli.run(["cerrar-mes", "2026", "3", "-d", path]), 0);
 assertEq(cli.run(["cerrar", "2026", "-d", path]), 0);
 assertEq(cli.run(["asiento", "2026-06-01", "Tarde", "1010:1:", "3000::1", "-d", path]), 1);
 assertEq(cli.run(["balance", "-d", path]), 0);

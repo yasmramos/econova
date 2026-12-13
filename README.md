@@ -54,8 +54,9 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   deleted; posted entries can only be voided with a reversing entry.
 - **Voiding with a reversing entry**: nothing is deleted; the reversal is
   recorded and the original stays marked as voided.
-- **Year-end closing**: zeroes income and expenses and transfers the result to
-  retained earnings (`3100`). After closing, the fiscal year accepts no more
+- **Monthly and year-end closing**: months close in order and then reject new
+  entries; annual closing zeroes income and expenses and transfers the result
+  to retained earnings (`3100`). After closing, the fiscal year accepts no more
   entries.
 - **Reports**: trial balance (totals and balances), income statement, statement
   of financial position, journal, general ledger, VAT summary with invoice
@@ -66,7 +67,8 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
 - **JSON persistence** with amounts as decimal text and **CSV** for the journal
   (export and import).
 - **Spanish CLI**, stable exit codes and the money format `1.234,56`.
-- **Tests** for money, accounts, journal, ledger, invoices, reports, history,
+- **Tests** for money, accounts, journal, ledger, periods, invoices, reports,
+  history,
   persistence, demo, CLI and the dashboard data/UI tree.
 
 ## Requirements
@@ -289,6 +291,8 @@ work with another file.
 | `terceros` | Third-party subsidiary ledger. |
 | `cuenta-corriente <id>` | Movements for one third party. |
 | `comprobante <id>` | Journal entry detail. |
+| `cerrar-mes <year> <month>` | Closes a month and locks it for new entries. |
+| `periodos` | Lists open and closed accounting periods. |
 | `historico [year]` | Historical file for the last three fiscal years. |
 | `cerrar <year> [date]` | Closes the fiscal year. |
 | `exportar <file.csv>` | Exports the journal to CSV. |
@@ -366,6 +370,9 @@ accepted: `1.234,56`, `1234.56`, `1234,56`, `$ 1.234,56`.
 - **Voiding**: a posted journal entry or invoice is voided with a reversing
   entry; the original and the reversal stay in the journal and offset each
   other in the balances.
+- **Period closing**: `cerrar-mes <year> <month>` locks a month. Months close in
+  order, drafts block the close, and a closed month rejects new entries and
+  invoices. The annual close remains available for the fiscal year.
 
 ## Regulatory alignment
 
@@ -380,12 +387,13 @@ Implemented in Econova:
 - consecutive numbering assigned at posting;
 - no deletion of accounts with movements;
 - no deletion of posted vouchers (they are voided with a reversal);
-- closed fiscal years reject new entries;
+- closed fiscal years and months reject new entries;
+- monthly closing in order, with drafts blocking the close;
 - annual closing blocked while drafts remain;
 - a dedicated three-year historical file for posted vouchers.
 
-Still pending from the resolution: monthly closing and explicit report page
-numbering and print dates.
+Still pending from the resolution: explicit report page numbering and print
+dates.
 
 ## Project structure
 
@@ -410,7 +418,7 @@ econova/
 │       ├── persistence.oskl    JSON and CSV
 │       ├── demo.oskl           demo book
 │       └── cli.oskl            command-line interface
-└── tests/                      nine test suites
+└── tests/                      test suites
 ```
 
 ## Development
