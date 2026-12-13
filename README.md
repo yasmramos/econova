@@ -236,9 +236,14 @@ make ci              # format check, compile, lint and tests
 "$OSKEL" src/main.oskl tercero agregar CLI001 "Andes SRL" cliente "30-70111222-3"
 "$OSKEL" src/main.oskl tercero agregar PROV001 "Insumos del Sur" proveedor "30-70999888-1"
 
-# A sales invoice: number, party, date and lines
-# description|account|quantity|price|vat.
-"$OSKEL" src/main.oskl factura venta 0001-2026 CLI001 2026-01-05 \
+# Opening trial balance: capture it first and close it before operations.
+"$OSKEL" src/main.oskl apertura 2026-01-01 \
+  1000:50000: 1010:120000: 1300:30000: 3000::200000
+"$OSKEL" src/main.oskl apertura cerrar
+
+# A sales invoice: number is optional; when omitted, the next
+# consecutive number is assigned. Lines are description|account|quantity|price|vat.
+"$OSKEL" src/main.oskl factura venta CLI001 2026-01-05 \
   "Consultoría|4100|1|25000|21"
 
 # Full collection to the bank.
@@ -283,8 +288,12 @@ work with another file.
 | `asiento eliminar <id>` | Deletes a draft that has not been posted. |
 | `asiento ver <id>` | Voucher for one journal entry. |
 | `asiento anular <id> [date]` | Voids a posted entry with a reversing entry. |
-| `factura venta <number> <party> <date> <line> ...` | Sales invoice. |
-| `factura compra <number> <party> <date> <line> ...` | Purchase invoice. |
+| `apertura` | Shows the opening-balance status. |
+| `apertura <date> <line> ...` | Captures the opening trial balance before operations. |
+| `apertura cerrar` | Closes a balanced opening so operations can start. |
+| `apertura ver` | Shows the opening voucher. |
+| `factura venta [number] <party> <date> <line> ...` | Sales invoice; omitting the number assigns the next consecutive one. |
+| `factura compra [number] <party> <date> <line> ...` | Purchase invoice; omitting the number assigns the next consecutive one. |
 | `factura listar [venta\|compra]` | Lists invoices. |
 | `factura ver <id>` | Invoice detail. |
 | `factura cobrar <id> <account> [date] [amount]` | Collects a sales invoice. |
@@ -417,8 +426,10 @@ Econova implements the accounting core covered by the resolution:
 Econova does **not** implement the complete resolution. Cash/bank,
 inventories, payroll, consolidation, multi-user operation, audit trails,
 backup/restore traces, an installer and full user/operations manuals are
-outside the current scope. The annual close also needs a December-close gate,
-and invoice numbering is not yet automatic and consecutive.
+outside the current scope. The annual close now requires December to be
+closed, and invoices assign the next consecutive number when the number is
+omitted; explicit numbers remain accepted for imported or pre-numbered
+documents.
 
 The detailed requirement-by-requirement assessment, findings and remediation
 roadmap are in

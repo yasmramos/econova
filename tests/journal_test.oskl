@@ -4,7 +4,7 @@ import econova.ledger as ledger;
 
 let book = ledger.newBook(ledger.defaultCompany("Asientos Test", "", "$"));
 
-let entry = journal.create("2026-01-02", "Aporte de capital", "AP-1", "apertura", [
+let entry = journal.create("2026-01-02", "Aporte de capital", "AP-1", "manual", [
 journal.debitLine("1010", money.parse("10000.00")),
 journal.creditLine("3000", money.parse("10000.00")),
 ]);
@@ -19,7 +19,7 @@ assertEq(registered.id.startsWith("A-"), true);
 assertEq(len(book.entries), 1);
 
 let repeated = ledger.register(book,
-journal.create("2026-01-02", "Aporte de capital", "AP-1", "apertura", [
+journal.create("2026-01-02", "Aporte de capital", "AP-1", "manual", [
 journal.debitLine("1010", money.parse("10000.00")),
 journal.creditLine("3000", money.parse("10000.00")),
 ]));

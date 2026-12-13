@@ -1,0 +1,8 @@
+import econova.invoices as invoices;
+import econova.demo as demo;
+
+let book = demo.book();
+assertEq(invoices.nextNumber(book, "venta", "2026-02-01"), "0004-2026");
+assertEq(invoices.nextNumber(book, "compra", "2026-02-01"), "0002-2026");
+assertEq(invoices.nextNumber(book, "venta", "2027-01-01"), "0001-2027");
+print("invoice_number_test: ok");

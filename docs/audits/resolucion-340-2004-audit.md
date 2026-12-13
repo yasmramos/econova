@@ -258,7 +258,28 @@ findings above.
 4. Submit the executable, manuals and test data to an authorized entity for the
    official dictamen.
 
-## 13. Conclusion
+## 13. Remediation update
+
+The high-priority findings F-02, F-03 and F-04 were addressed on the
+`fix/audit-high-findings` branch:
+
+- **F-02 fixed:** `ledger.closeYear` now rejects the annual close while
+  December is open; the test suite covers the rejection and the normal
+  December-to-annual sequence.
+- **F-03 fixed at the core and CLI:** `ledger.openBalances` captures the
+  opening trial balance before operations, `ledger.closeOpening` requires a
+  balanced opening, normal entries and period closes are blocked while the
+  opening is pending, and the state survives JSON/CSV round trips.
+- **F-04 mitigated:** `invoices.nextNumber` computes the next consecutive
+  number per type and year, and the CLI uses it when the invoice number is
+  omitted. Explicit numbers remain accepted for imported or pre-numbered
+  documents, so the sequence can still be overridden deliberately.
+
+Verification after remediation: **19 tests passed**, format/compile/lint clean,
+dashboard check clean, native build clean and VM/native demo parity
+byte-identical. The remaining findings in section 10 are still open.
+
+## 14. Conclusion
 
 **Accounting core:** internally consistent and well tested.
 

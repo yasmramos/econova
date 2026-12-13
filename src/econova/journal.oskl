@@ -160,6 +160,17 @@ fn validate(entry: any, book: map): map {
   if (!ENTRY_TYPES.contains(entry.type)) {
     panic("asiento: tipo desconocido '" + str(entry.type) + "'");
   }
+  let hasOpening = book.openingEntry != nil && book.openingEntry != "";
+  if (entry.type == "opening") {
+    if (book.openingClosed == true) {
+      panic("apertura: la apertura ya está cerrada");
+    }
+    if (hasOpening) {
+      panic("apertura: ya existe una apertura registrada");
+    }
+  } else if (hasOpening && book.openingClosed != true) {
+    panic("apertura: cierre la apertura antes de registrar otros asientos");
+  }
   if (type(entry.lines) != "array" || len(entry.lines) < 2) {
     panic("asiento: un asiento necesita al menos dos líneas");
   }

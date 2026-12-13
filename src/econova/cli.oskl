@@ -91,8 +91,13 @@ fn helpText(): string {
   + "  asiento eliminar <id>\n"
   + "  asiento ver <id>\n"
   + "  asiento anular <id> [fecha]\n"
-  + "  factura venta <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ...\n"
-  + "  factura compra <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ...\n"
+  + "  apertura                 Estado de la apertura de saldos.\n"
+  + "  apertura <fecha> <cuenta>:<debe>:<haber> ...  Captura saldos de apertura.\n"
+  + "  apertura cerrar          Cierra la apertura de saldos.\n"
+  + "  apertura ver             Muestra el comprobante de apertura.\n"
+  + "  factura venta [número] <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ...\n"
+  + "  factura compra [número] <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ...\n"
+  + "                           Sin número, asigna el consecutivo automático.\n"
   + "  factura listar [venta|compra]\n"
   + "  factura ver <id>\n"
   + "  factura cobrar <id> <cuenta> [fecha] [importe]\n"
@@ -408,15 +413,27 @@ fn _invoiceCommand(book: map, arguments: array, options: map, data: string): int
     return 0;
   }
   if (action == "venta" || action == "compra") {
-    if (len(arguments) < 5) {
+    if (len(arguments) < 4) {
       panic(_usage("factura " + action
-      + " <número> <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ..."));
+      + " [número] <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ..."));
+    }
+    var number = arguments[1];
+    var partyIndex = 2;
+    var dateIndex = 3;
+    if (len(arguments) >= 4 && journal.isValidDate(arguments[2])
+    && !journal.isValidDate(arguments[3])) {
+      number = invoices.nextNumber(book, action, arguments[2]);
+      partyIndex = 1;
+      dateIndex = 2;
+    } else if (len(arguments) < 5) {
+      panic(_usage("factura " + action
+      + " [número] <tercero> <fecha> 'desc|cuenta|cantidad|precio|iva' ..."));
     }
     let lines = [];
-    for text in arguments[4:] {
+    for text in arguments[dateIndex + 1:] {
       lines[len(lines)] = _invoiceLine(text);
     }
-    let invoice = invoices.create(action, arguments[1], arguments[2], arguments[3],
+    let invoice = invoices.create(action, number, arguments[partyIndex], arguments[dateIndex],
     _textOption(options, "vencimiento", ""), lines, _textOption(options, "notas", ""));
     invoices.register(book, invoice);
     persistence.save(book, data);
@@ -490,6 +507,51 @@ fn _assetCommand(book: map, arguments: array, options: map, data: string): int {
   return 2;
 }
 
+fn _openingCommand(book: map, arguments: array, options: map, data: string): int {
+  let color = options.color == true;
+  if (len(arguments) == 0) {
+    let status = ledger.openingStatus(book);
+    if (!status.exists) {
+      print("Apertura: sin registrar.");
+      return 0;
+    }
+    print("Apertura: " + (status.closed ? "cerrada" : "pendiente de cierre")
+    + "  Asiento: " + status.entry.id + "  Fecha: " + status.entry.date);
+    return 0;
+  }
+  if (arguments[0] == "cerrar") {
+    if (len(arguments) != 1) {
+      panic(_usage("apertura cerrar"));
+    }
+    let result = ledger.closeOpening(book);
+    persistence.save(book, data);
+    print("Apertura cerrada: " + result.entry + "  Fecha: " + result.date);
+    return 0;
+  }
+  if (arguments[0] == "ver") {
+    if (len(arguments) != 1) {
+      panic(_usage("apertura ver"));
+    }
+    let status = ledger.openingStatus(book);
+    if (!status.exists) {
+      panic("apertura: no hay saldos de apertura registrados");
+    }
+    print(reports.voucher(book, status.entry.id, color));
+    return 0;
+  }
+  if (len(arguments) < 2) {
+    panic(_usage("apertura <fecha> <cuenta>:<debe>:<haber> ... | cerrar | ver"));
+  }
+  let lines = [];
+  for text in arguments[1:] {
+    lines[len(lines)] = _entryLine(text);
+  }
+  let entry = ledger.openBalances(book, arguments[0], lines);
+  persistence.save(book, data);
+  print("Apertura registrada: " + entry.id + "  Fecha: " + entry.date);
+  return 0;
+}
+
 fn _runWithBook(command: string, arguments: array, options: map, data: string): int {
   let book = persistence.load(data);
   let color = options.color == true;
@@ -515,6 +577,9 @@ fn _runWithBook(command: string, arguments: array, options: map, data: string): 
   if (command == "terceros") {
     print(reports.partyList(book, period.to, color));
     return 0;
+  }
+  if (command == "apertura") {
+    return _openingCommand(book, arguments, options, data);
   }
   if (command == "asiento") {
     return _entryCommand(book, arguments, options, data);

@@ -78,6 +78,8 @@ fn toJson(book: map): map {
     assets: assetsJson,
     periods: book.periods,
     closings: closingsJson,
+    openingEntry: book.openingEntry == nil ? "" : book.openingEntry,
+    openingClosed: book.openingClosed == true,
   };
 }
 
@@ -120,6 +122,8 @@ fn _bookFromJson(data: any): map {
       assets.add(book, assets.fromJson(item));
     }
   }
+  book.openingEntry = data.openingEntry == nil ? "" : data.openingEntry;
+  book.openingClosed = data.openingClosed == true;
   if (data.periods != nil) {
     for key in data.periods {
       book.periods[key] = data.periods[key] == "cerrado" ? "closed" : data.periods[key];
@@ -216,6 +220,9 @@ fn importCsv(book: map, text: string): int {
     let reference = group[0].reference == nil ? "" : group[0].reference;
     let entry = journal.create(group[0].date, group[0].description, reference, entryType, lines);
     ledger.register(book, entry);
+    if (entry.type == "opening" && book.openingClosed != true) {
+      ledger.closeOpening(book);
+    }
     count = count + 1;
   }
   return count;

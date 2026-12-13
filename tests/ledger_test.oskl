@@ -7,8 +7,11 @@ let book = ledger.newBook(ledger.defaultCompany("Libro Test", "30-1", "$"));
 ledger.addParty(book,
 parties.create("CLI1", "Cliente Uno", parties.PartyType.Customer, "", "1100"));
 
-ledger.registerSimple(book, "2026-01-01", "Apertura", "AP", "apertura",
-"1000", "3000", money.parse("1000.00"));
+ledger.openBalances(book, "2026-01-01", [
+journal.debitLine("1000", money.parse("1000.00")),
+journal.creditLine("3000", money.parse("1000.00")),
+]);
+ledger.closeOpening(book);
 ledger.register(book, journal.create("2026-01-15", "Venta a crédito", "V1", "venta", [
 journal.line("1100", money.parse("210.00"), money.zero(), "CLI1", "V1"),
 journal.creditLine("4100", money.parse("200.00")),
@@ -67,6 +70,11 @@ assertEq(summary.balanced, true);
 
 assertEq(pcall(() => ledger.closeYear(book, 2026, "2026-01-10")).ok, false);
 assertEq(pcall(() => ledger.closeYear(book, 2026, "2025-12-31")).ok, false);
+var closeMonth = 1;
+while (closeMonth <= 12) {
+  _ = ledger.closeMonth(book, 2026, closeMonth);
+  closeMonth = closeMonth + 1;
+}
 let closing = ledger.closeYear(book, 2026, "");
 assertEq(money.format(closing.result), "150,00");
 assertEq(ledger.isPeriodOpen(book, 2026), false);

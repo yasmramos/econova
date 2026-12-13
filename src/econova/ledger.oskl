@@ -35,6 +35,8 @@ fn create(company: any, initialAccounts: array, initialParties: array): map {
     assets: [],
     periods: {},
     closings: [],
+    openingEntry: "",
+    openingClosed: false,
   };
   for account in initialAccounts {
     addAccount(book, account);
@@ -131,6 +133,10 @@ fn _nextNumber(book: map): int {
 fn register(book: map, entry: map): map {
   journal.validate(entry, book);
   _ = _assignId(book, entry);
+  if (entry.type == "opening") {
+    book.openingEntry = entry.id;
+    book.openingClosed = false;
+  }
   entry.posted = true;
   entry.number = _nextNumber(book);
   book.entries[len(book.entries)] = entry;
@@ -195,6 +201,10 @@ fn postEntry(book: map, id: string): map {
     panic("libro: el asiento '" + id + "' ya fue posteado");
   }
   journal.validate(entry, book);
+  if (entry.type == "opening") {
+    book.openingEntry = entry.id;
+    book.openingClosed = false;
+  }
   entry.posted = true;
   entry.number = _nextNumber(book);
   return entry;
@@ -581,6 +591,56 @@ fn isMonthOpen(book: map, year: int, month: int): bool {
   return book.periods[monthKey(year, month)] != "closed";
 }
 
+fn opening(book: map): any {
+  if (book.openingEntry == nil || book.openingEntry == "") {
+    return nil;
+  }
+  return findEntry(book, book.openingEntry);
+}
+
+fn openingStatus(book: map): map {
+  let entry = opening(book);
+  return {
+    exists: entry != nil,
+    closed: book.openingClosed == true,
+    entry: entry,
+  };
+}
+
+// Opening balances are captured as a single posted voucher before operations.
+fn openBalances(book: map, date: string, lines: array): map {
+  if (book.openingClosed == true) {
+    panic("apertura: la apertura ya está cerrada");
+  }
+  if (book.openingEntry != nil && book.openingEntry != "") {
+    panic("apertura: ya existe una apertura registrada");
+  }
+  if (len(book.entries) > 0) {
+    panic("apertura: registre la apertura antes de otros asientos");
+  }
+  let year = journal.normalizeDate(date)[0: 4];
+  let entry = journal.create(date, "Apertura de ejercicio", "AP-" + year, "opening", lines);
+  let registered = register(book, entry);
+  book.openingEntry = registered.id;
+  book.openingClosed = false;
+  return registered;
+}
+
+fn closeOpening(book: map): map {
+  let entry = opening(book);
+  if (entry == nil) {
+    panic("apertura: no hay saldos de apertura registrados");
+  }
+  if (book.openingClosed == true) {
+    panic("apertura: la apertura ya está cerrada");
+  }
+  if (!journal.balanced(entry)) {
+    panic("apertura: el balance de apertura no cuadra");
+  }
+  book.openingClosed = true;
+  return {entry: entry.id, date: entry.date};
+}
+
 // Locks a month without creating a closing entry. Months must be closed in
 // order so the next open period is always the immediate one.
 fn closeMonth(book: map, year: int, month: int): map {
@@ -593,6 +653,9 @@ fn closeMonth(book: map, year: int, month: int): map {
   }
   if (!isMonthOpen(book, year, month)) {
     panic("cierre: el período " + key + " ya está cerrado");
+  }
+  if (book.openingEntry != nil && book.openingEntry != "" && book.openingClosed != true) {
+    panic("cierre: cierre la apertura antes de cerrar períodos");
   }
   if (month > 1 && book.periods[monthKey(year, month - 1)] != "closed") {
     panic("cierre: primero cierre el período " + monthKey(year, month - 1));
@@ -611,6 +674,12 @@ fn closeYear(book: map, year: int, date: string): map {
   let key = str(year);
   if (!isPeriodOpen(book, year)) {
     panic("cierre: el ejercicio " + key + " ya está cerrado");
+  }
+  if (book.openingEntry != nil && book.openingEntry != "" && book.openingClosed != true) {
+    panic("cierre: cierre la apertura antes de cerrar el ejercicio");
+  }
+  if (isMonthOpen(book, year, 12)) {
+    panic("cierre: primero cierre el período " + key + "-12");
   }
   let start = key + "-01-01";
   let end = key + "-12-31";
