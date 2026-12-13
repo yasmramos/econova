@@ -9,6 +9,7 @@ import econova.accounts as accounts;
 import econova.demo as demo;
 import econova.invoices as invoices;
 import econova.journal as journal;
+import econova.history as history;
 import econova.ledger as ledger;
 import econova.money as money;
 import econova.parties as parties;
@@ -79,6 +80,14 @@ var journalEditButton: any = nil;
 var journalPostButton: any = nil;
 var journalDeleteButton: any = nil;
 var journalVoidButton: any = nil;
+var historyEndYear = history.currentYear();
+var historyEntries = history.entries(book, history.currentYear());
+var historyLabel = history.window(history.currentYear()).label;
+var historyTable: any = nil;
+var historyDetailTitle: any = nil;
+var historyDetailMeta: any = nil;
+var historyDetailTable: any = nil;
+var selectedHistoryIndex = -1;
 var rootWindow: any = nil;
 var chartEnabled = true;
 var dataPath = "";
@@ -185,7 +194,10 @@ fn navLabel(index: int): string {
     if (index == 3) {
       return "Facturas";
     }
-    return "Terceros";
+    if (index == 4) {
+      return "Terceros";
+    }
+    return "Histórico";
   }
   if (index == 0) {
     return "D";
@@ -199,7 +211,10 @@ fn navLabel(index: int): string {
   if (index == 3) {
     return "F";
   }
-  return "T";
+  if (index == 4) {
+    return "T";
+  }
+  return "H";
 }
 
 fn navButton(index: int): any {
@@ -262,6 +277,7 @@ fn sidebarContent(): any {
   }
   items[len(items)] = navButton(3);
   items[len(items)] = navButton(4);
+  items[len(items)] = navButton(5);
   let nav = layout.FlexLayout(layout.Direction.COLUMN, items).withGap(6);
   let footer = ui.Text(sidebarCollapsed ? "0.7" : "Oskel 0.7.0", 10)
   .withColor(headerMuted);
@@ -887,7 +903,7 @@ fn refreshAfterMutation(tab: int): void {
   loadBook(book);
   selectedTab = tab;
   tabContents = [summaryTab(chartEnabled), journalTab(), accountsTab(),
-  invoicesTab(), partiesTab()];
+  invoicesTab(), partiesTab(), historyTab()];
   if (contentArea != nil) {
     contentArea.children = [tabContents[selectedTab]];
   }
@@ -1061,6 +1077,68 @@ fn journalTab(): any {
   sectionHeader("Borradores y asientos posteados en el libro diario.",
   primaryButton("+ Nuevo comprobante", () => openEntryForm())),
   ui.Scroll(300, journalTable),
+  detail,
+  ]));
+}
+
+fn historyRows(): array {
+  let rows = [];
+  for entry in historyEntries {
+    rows[len(rows)] = [
+    shortDate(entry.date),
+    journalVoucherLabel(entry),
+    entry.description,
+    journal.typeName(entry.type),
+    amount(journal.totalDebit(entry)),
+    journalEntryStatus(entry),
+    ];
+  }
+  return rows;
+}
+
+fn showHistoryEntry(index: int): void {
+  if (index < 0 || index >= len(historyEntries)) {
+    return;
+  }
+  let entry = historyEntries[index];
+  selectedHistoryIndex = index;
+  historyDetailTitle.content = journalVoucherLabel(entry) + " · "
+  + journal.typeName(entry.type);
+  historyDetailMeta.content = longDate(entry.date) + " · " + entry.description
+  + (len(entry.reference) == 0 ? "" : " · " + entry.reference)
+  + " · " + journalEntryStatus(entry);
+  historyDetailTable.rows = journalLineRows(entry);
+}
+
+fn historyTab(): any {
+  historyDetailTitle = ui.Text("Seleccione un comprobante", 15)
+  .withColor(ink);
+  historyDetailMeta = ui.Text("Haga clic en una fila para ver sus líneas.", 11)
+  .withColor(muted)
+  .withWrap();
+  historyDetailTable = ui.Table(
+  ["Cuenta", "Debe", "Haber", "Tercero", "Documento"], [])
+  .withColumnWeights([3, 1, 1, 1, 1])
+  .withAlignments(["left", "right", "right", "left", "left"])
+  .withRowHeight(24);
+  historyTable = ui.Table(
+  ["Fecha", "Comprobante", "Descripción", "Tipo", "Importe", "Estado"],
+  historyRows())
+  .withSelectable((index: int) => showHistoryEntry(index))
+  .withColumnWeights([1, 2, 3, 1, 2, 1])
+  .withAlignments(["left", "left", "left", "left", "right", "center"])
+  .withSize(11)
+  .withRowHeight(24);
+  let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
+  historyDetailTitle,
+  historyDetailMeta,
+  historyDetailTable,
+  ])).withRadius(8);
+  return card("Fichero histórico", ui.Column(10, [
+  sectionHeader("Comprobantes posteados de " + historyLabel
+  + " · Últimos tres ejercicios.", primaryButton("Ver diario",
+  () => selectTab(1))),
+  ui.Scroll(300, historyTable),
   detail,
   ]));
 }
@@ -1293,6 +1371,9 @@ fn loadBook(source: any): void {
   invoiceData = invoices.list(book, "");
   partyData = parties.sorted(book.parties);
   journalEntries = ledger.allEntries(book, "", "");
+  historyEndYear = history.currentYear();
+  historyEntries = history.entries(book, historyEndYear);
+  historyLabel = history.window(historyEndYear).label;
   currency = book.company.currency;
 }
 
@@ -1307,11 +1388,11 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   if (selectedTab < 0) {
     selectedTab = 0;
   }
-  if (selectedTab >= 5) {
-    selectedTab = 4;
+  if (selectedTab >= 6) {
+    selectedTab = 5;
   }
   tabContents = [summaryTab(includeChart), journalTab(), accountsTab(),
-  invoicesTab(), partiesTab()];
+  invoicesTab(), partiesTab(), historyTab()];
   contentArea = ui.Column(0, [tabContents[selectedTab]]);
   let body = ui.Column(16, [
   header(),

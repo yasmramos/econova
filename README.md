@@ -62,10 +62,13 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   of financial position, journal, general ledger, VAT summary with invoice
   detail, third-party subsidiary ledger, account current, entry voucher and
   invoice list/detail.
+- **Three-year historical file**: lists posted vouchers from the current and
+  the two previous fiscal years, with their lines, status and totals.
 - **JSON persistence** with amounts as decimal text and **CSV** for the journal
   (export and import).
 - **Spanish CLI**, stable exit codes and the money format `1.234,56`.
 - **Tests** for money, accounts, journal, ledger, periods, invoices, reports,
+  history,
   persistence, demo, CLI and the dashboard data/UI tree.
 
 ## Requirements
@@ -290,6 +293,7 @@ work with another file.
 | `comprobante <id>` | Journal entry detail. |
 | `cerrar-mes <year> <month>` | Closes a month and locks it for new entries. |
 | `periodos` | Lists open and closed accounting periods. |
+| `historico [year]` | Historical file for the last three fiscal years. |
 | `cerrar <year> [date]` | Closes the fiscal year. |
 | `exportar <file.csv>` | Exports the journal to CSV. |
 | `importar <file.csv>` | Imports journal entries from CSV. |
@@ -385,10 +389,11 @@ Implemented in Econova:
 - no deletion of posted vouchers (they are voided with a reversal);
 - closed fiscal years and months reject new entries;
 - monthly closing in order, with drafts blocking the close;
-- annual closing blocked while drafts remain.
+- annual closing blocked while drafts remain;
+- a dedicated three-year historical file for posted vouchers.
 
 Still pending from the resolution: explicit report page numbering and print
-dates, and a dedicated three-year historical viewer.
+dates.
 
 ## Project structure
 
@@ -409,6 +414,7 @@ econova/
 │       ├── ledger.oskl         balances, trial balance, results, position, closing
 │       ├── invoices.oskl       sales, purchases, VAT, receipts and payments
 │       ├── reports.oskl        text reports
+│       ├── history.oskl        three-year historical file
 │       ├── persistence.oskl    JSON and CSV
 │       ├── demo.oskl           demo book
 │       └── cli.oskl            command-line interface

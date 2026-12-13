@@ -18,6 +18,7 @@ assertEq(text.contains("Contabilidad"), true);
 assertEq(text.contains("Comprobantes de Operaciones"), true);
 assertEq(text.contains("Clasificador de Cuentas"), true);
 assertEq(text.contains("Facturas"), true);
+assertEq(text.contains("Histórico"), true);
 assertEq(text.contains("Cuadra"), true);
 
 var accountingX = 0;
@@ -186,5 +187,27 @@ for command in expanded {
   }
 }
 assertEq(dashboard.sidebarWidth(), 252);
+
+var historyX = 0;
+var historyY = 0;
+for command in expanded {
+  if (command.kind == "text" && command.text == "Histórico") {
+    historyX = command.x + command.w / 2;
+    historyY = command.y + command.h / 2;
+  }
+}
+assert(historyX > 0);
+assert(ui.click(root, historyX, historyY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let historyView = ui.commands(root);
+var historyText = "";
+for command in historyView {
+  if (command.kind == "text") {
+    historyText = historyText + command.text + "\n";
+  }
+}
+assertEq(historyText.contains("Fichero histórico"), true);
+assertEq(historyText.contains("Apertura de ejercicio"), true);
+assertEq(historyText.contains("Últimos tres ejercicios"), true);
 
 print("dashboard_ui_test: ok");

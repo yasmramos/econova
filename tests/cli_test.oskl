@@ -63,6 +63,9 @@ assertEq(cli.run(["factura", "venta", "0002-2026", "C1", "2026-01-05",
 "Servicio|1300|1|50|21", "-d", path]), 1);
 
 assertEq(cli.run(["diario", "-d", path]), 0);
+assertEq(cli.run(["historico", "-d", path]), 0);
+assertEq(cli.run(["historico", "2025", "-d", path]), 0);
+assertEq(cli.run(["historico", "2025", "extra", "-d", path]), 2);
 assertEq(cli.run(["mayor", "1010", "-d", path]), 0);
 assertEq(cli.run(["balance", "-d", path, "--ejercicio", "2026"]), 0);
 assertEq(cli.run(["resultados", "-d", path, "--ejercicio", "2026"]), 0);
