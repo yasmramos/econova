@@ -12,6 +12,10 @@ assertEq(len(dashboard.cashSeries()), 7);
 assertEq(dashboard.cashSeries()[0], 17000000);
 assertEq(dashboard.cashSeries()[6], 17869800);
 
+assert(len(dashboard.historyRows()) > 0);
+assertEq(dashboard.historyRows()[0][2], "Apertura de ejercicio");
+assertEq(dashboard.historyLabel, "2024-2026");
+
 assertEq(len(dashboard.partyRows()), 3);
 assertEq(dashboard.partyRows()[0][1], "Andes SRL");
 assertEq(dashboard.partyRows()[1][1], "Consumidor final");
