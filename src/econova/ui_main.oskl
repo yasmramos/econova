@@ -25,6 +25,12 @@ fn tabIndex(name: string): int {
   if (name == "terceros") {
     return 4;
   }
+  if (name == "historico" || name == "histórico") {
+    return 5;
+  }
+  if (name == "activos" || name == "activos-fijos") {
+    return 6;
+  }
   return 0;
 }
 

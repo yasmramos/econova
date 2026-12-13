@@ -1,6 +1,8 @@
 import std.ui as ui;
 import econova.dashboard_view as dashboard;
 import econova.demo as demo;
+import econova.assets as assets;
+import econova.ledger as ledger;
 
 let root = dashboard.buildDashboard(demo.book(), false, 0);
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
@@ -209,5 +211,46 @@ for command in historyView {
 assertEq(historyText.contains("Fichero histórico"), true);
 assertEq(historyText.contains("Apertura de ejercicio"), true);
 assertEq(historyText.contains("Últimos tres ejercicios"), true);
+
+var assetsX = 0;
+var assetsY = 0;
+for command in historyView {
+  if (command.kind == "text" && command.text == "Activos") {
+    assetsX = command.x + command.w / 2;
+    assetsY = command.y + command.h / 2;
+  }
+}
+assert(assetsX > 0);
+assert(ui.click(root, assetsX, assetsY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+let assetsView = ui.commands(root);
+var assetsText = "";
+for command in assetsView {
+  if (command.kind == "text") {
+    assetsText = assetsText + command.text + "\n";
+  }
+}
+assertEq(assetsText.contains("Activos fijos"), true);
+assertEq(assetsText.contains("Depreciación"), true);
+assertEq(assetsText.contains("Valor neto"), true);
+assertEq(assetsText.contains("Caja + banco"), false);
+assertEq(assetsText.contains("Posición patrimonial"), false);
+
+let assetBook = ledger.newBook(ledger.defaultCompany("Panel", "30-1", "$"));
+let equipment = assets.create("AF-001", "Equipo de cómputo", "2026-01-01",
+"1200.00", "0.00", 12, "1510", "1590", "5500");
+assets.add(assetBook, equipment);
+let assetRoot = dashboard.buildDashboard(assetBook, false, 6);
+ui.layout(assetRoot, dashboard.WIDTH, dashboard.HEIGHT);
+var assetViewText = "";
+for command in ui.commands(assetRoot) {
+  if (command.kind == "text") {
+    assetViewText = assetViewText + command.text + "\n";
+  }
+}
+assertEq(assetViewText.contains("Activos fijos"), true);
+assertEq(assetViewText.contains("AF-001"), true);
+assertEq(assetViewText.contains("Equipo de cómputo"), true);
+assertEq(assetViewText.contains("1.200,00"), true);
 
 print("dashboard_ui_test: ok");

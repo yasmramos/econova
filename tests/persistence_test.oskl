@@ -2,6 +2,7 @@ import { exists, readText } from std.fs;
 import std.fs.dir as dir;
 import econova.money as money;
 import econova.parties as parties;
+import econova.assets as assets;
 import econova.ledger as ledger;
 import econova.persistence as persistence;
 import econova.demo as demo;
@@ -59,6 +60,18 @@ let reimported = ledger.trialBalanceRows(imported, "", "");
 assertEq(money.format(reimported.totalDebit), money.format(before.totalDebit));
 assertEq(money.format(reimported.totalCredit), money.format(before.totalCredit));
 assertEq(reimported.balanced, true);
+
+let assetBook = ledger.newBook(ledger.defaultCompany("Activos", "30-1", "$"));
+let asset = assets.create("AF-001", "Equipo", "2026-01-01", "1200.00",
+"0.00", 12, "1510", "1590", "5500");
+assets.add(assetBook, asset);
+_ = assets.depreciate(assetBook, "AF-001", 2026, 1);
+persistence.save(assetBook, path);
+let withAsset = persistence.load(path);
+assertEq(len(withAsset.assets), 1);
+assertEq(withAsset.assets[0].code, "AF-001");
+assertEq(money.format(assets.accumulated(withAsset.assets[0])), "100,00");
+assertEq(withAsset.assets[0].depreciations[0].period, "2026-01");
 
 let voidable = demo.book();
 let first = voidable.entries[0];

@@ -1,0 +1,347 @@
+import { decimal } from std.decimal;
+import econova.accounts as accounts;
+import econova.journal as journal;
+import econova.ledger as ledger;
+import econova.money as money;
+
+// Fixed assets and straight-line depreciation. The register is memo data; each
+// depreciation posts a real journal entry against the accumulated account.
+
+fn _amount(value: any, label: string): any {
+  if (value == nil) {
+    return money.zero();
+  }
+  if (type(value) == "BigDecimal") {
+    return value.setScale(2, "HALF_UP");
+  }
+  if (type(value) == "string") {
+    return money.parse(value);
+  }
+  panic("activo: " + label + " debe ser un importe");
+}
+
+fn _code(value: any): string {
+  if (type(value) != "string" || len(value.trim()) == 0) {
+    panic("activo: el código debe ser un texto no vacío");
+  }
+  return value.trim();
+}
+
+fn create(code: string, name: string, date: string, cost: any, residual: any,
+lifeMonths: int, assetAccount: string, accumulatedAccount: string,
+expenseAccount: string): map {
+  let amount = _amount(cost, "el costo");
+  let salvage = _amount(residual, "el valor residual");
+  if (len(name.trim()) == 0) {
+    panic("activo: el nombre no puede estar vacío");
+  }
+  if (money.isZero(amount) || money.isNegative(amount)) {
+    panic("activo: el costo debe ser mayor que cero");
+  }
+  if (money.isNegative(salvage) || money.compare(salvage, amount) >= 0) {
+    panic("activo: el valor residual debe ser menor que el costo");
+  }
+  if (lifeMonths <= 0) {
+    panic("activo: la vida útil debe ser un número de meses positivo");
+  }
+  return {
+    code: _code(code),
+    name: name.trim(),
+    date: journal.normalizeDate(date),
+    cost: amount,
+    residual: salvage,
+    lifeMonths: lifeMonths,
+    assetAccount: assetAccount.trim(),
+    accumulatedAccount: accumulatedAccount.trim(),
+    expenseAccount: expenseAccount.trim(),
+    status: "active",
+    depreciations: [],
+  };
+}
+
+fn _account(book: map, code: string, label: string): map {
+  let value = book.byCode[code];
+  if (value == nil) {
+    panic("activo: " + label + " '" + code + "' no existe");
+  }
+  if (!value.postable) {
+    panic("activo: " + label + " '" + code + "' es agrupadora");
+  }
+  return value;
+}
+
+fn validate(book: map, asset: any): map {
+  if (type(asset) != "map") {
+    panic("activo: se esperaba un mapa");
+  }
+  asset.code = _code(asset.code);
+  if (type(asset.name) != "string" || len(asset.name.trim()) == 0) {
+    panic("activo: el nombre debe ser un texto no vacío");
+  }
+  if (type(asset.date) != "string") {
+    panic("activo: la fecha debe ser un texto");
+  }
+  asset.date = journal.normalizeDate(asset.date);
+  if (type(asset.cost) != "BigDecimal" || type(asset.residual) != "BigDecimal") {
+    panic("activo: el costo y el valor residual deben ser importes");
+  }
+  if (money.isZero(asset.cost) || money.isNegative(asset.cost)) {
+    panic("activo: el costo debe ser mayor que cero");
+  }
+  if (money.isNegative(asset.residual) || money.compare(asset.residual, asset.cost) >= 0) {
+    panic("activo: el valor residual debe ser menor que el costo");
+  }
+  if (type(asset.lifeMonths) != "int" || asset.lifeMonths <= 0) {
+    panic("activo: la vida útil debe ser un número de meses positivo");
+  }
+  if (money.toCents(money.subtract(asset.cost, asset.residual)) < asset.lifeMonths) {
+    panic("activo: la vida útil es demasiado larga para el importe a depreciar");
+  }
+  if (type(asset.assetAccount) != "string" || type(asset.accumulatedAccount) != "string"
+  || type(asset.expenseAccount) != "string") {
+    panic("activo: las cuentas deben ser códigos de texto");
+  }
+  let assetAccount = _account(book, asset.assetAccount, "la cuenta del activo");
+  if (accounts.typeKey(assetAccount.type) != "asset" || assetAccount.side != "debit") {
+    panic("activo: la cuenta del activo debe ser de activo y deudora");
+  }
+  let accumulated = _account(book, asset.accumulatedAccount, "la cuenta de depreciación acumulada");
+  if (accounts.typeKey(accumulated.type) != "asset" || accumulated.side != "credit") {
+    panic("activo: la depreciación acumulada debe ser de activo y acreedora");
+  }
+  let expense = _account(book, asset.expenseAccount, "la cuenta de gasto por depreciación");
+  if (accounts.typeKey(expense.type) != "expense") {
+    panic("activo: la cuenta de gasto por depreciación debe ser de gasto");
+  }
+  if (asset.assetAccount == asset.accumulatedAccount
+  || asset.assetAccount == asset.expenseAccount
+  || asset.accumulatedAccount == asset.expenseAccount) {
+    panic("activo: las cuentas del activo, la depreciación y el gasto deben ser distintas");
+  }
+  if (type(asset.depreciations) != "array") {
+    asset.depreciations = [];
+  }
+  return asset;
+}
+
+fn find(book: map, code: string): any {
+  for asset in book.assets {
+    if (asset.code == code) {
+      return asset;
+    }
+  }
+  return nil;
+}
+
+fn add(book: map, asset: map): map {
+  validate(book, asset);
+  if (find(book, asset.code) != nil) {
+    panic("activo: el código '" + asset.code + "' ya existe");
+  }
+  book.assets[len(book.assets)] = asset;
+  return asset;
+}
+
+fn _codeOrder(left: any, right: any): bool {
+  return left.code < right.code;
+}
+
+fn sorted(book: map): array {
+  let copy = book.assets.clone();
+  copy.sort(_codeOrder);
+  return copy;
+}
+
+fn monthlyAmount(asset: map): any {
+  let net = money.subtract(asset.cost, asset.residual);
+  return net.divide(decimal(str(asset.lifeMonths)), 2, "HALF_UP").setScale(2, "HALF_UP");
+}
+
+fn _hasPeriod(asset: map, period: string): bool {
+  for item in asset.depreciations {
+    if (item.period == period) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn nextPeriod(asset: map): any {
+  var year = int(asset.date[0: 4]);
+  var month = int(asset.date[5: 7]);
+  var index = 0;
+  while (index < asset.lifeMonths) {
+    let key = ledger.monthKey(year, month);
+    if (!_hasPeriod(asset, key)) {
+      return {year: year, month: month, key: key, index: index};
+    }
+    month = month + 1;
+    if (month > 12) {
+      month = 1;
+      year = year + 1;
+    }
+    index = index + 1;
+  }
+  return nil;
+}
+
+fn isDepreciated(asset: map, period: string): bool {
+  return _hasPeriod(asset, period);
+}
+
+fn accumulated(asset: map): any {
+  let amounts = [];
+  for item in asset.depreciations {
+    amounts[len(amounts)] = item.amount;
+  }
+  return money.sum(amounts);
+}
+
+fn bookValue(asset: map): any {
+  return money.subtract(asset.cost, accumulated(asset));
+}
+
+fn _amountFor(asset: map, index: int): any {
+  if (index == asset.lifeMonths - 1) {
+    let net = money.subtract(asset.cost, asset.residual);
+    return money.subtract(net, money.multiply(monthlyAmount(asset), decimal(str(index))));
+  }
+  return monthlyAmount(asset);
+}
+
+fn schedule(asset: map): array {
+  let rows = [];
+  var year = int(asset.date[0: 4]);
+  var month = int(asset.date[5: 7]);
+  var index = 0;
+  while (index < asset.lifeMonths) {
+    let key = ledger.monthKey(year, month);
+    rows[len(rows)] = {
+      period: key,
+      date: ledger.monthEnd(year, month),
+      amount: _amountFor(asset, index),
+    };
+    month = month + 1;
+    if (month > 12) {
+      month = 1;
+      year = year + 1;
+    }
+    index = index + 1;
+  }
+  return rows;
+}
+
+fn depreciate(book: map, code: string, year: int, month: int): map {
+  let asset = find(book, code);
+  if (asset == nil) {
+    panic("activo: no existe el activo '" + code + "'");
+  }
+  if (asset.status != "active") {
+    panic("activo: el activo '" + code + "' no está activo");
+  }
+  let next = nextPeriod(asset);
+  if (next == nil) {
+    panic("activo: el activo '" + code + "' ya está totalmente depreciado");
+  }
+  if (next.year != year || next.month != month) {
+    panic("activo: el próximo período de '" + code + "' es " + next.key);
+  }
+  let amount = _amountFor(asset, next.index);
+  if (money.isZero(amount)) {
+    panic("activo: la depreciación de '" + code + "' para " + next.key + " es cero");
+  }
+  let entry = journal.create(ledger.monthEnd(year, month),
+  "Depreciación " + asset.name + " · " + next.key, asset.code, "depreciation", [
+  journal.debitLine(asset.expenseAccount, amount),
+  journal.creditLine(asset.accumulatedAccount, amount),
+  ]);
+  let posted = ledger.register(book, entry);
+  asset.depreciations[len(asset.depreciations)] = {
+    period: next.key,
+    date: ledger.monthEnd(year, month),
+    amount: amount,
+    entry: posted.id,
+  };
+  return {asset: asset, entry: posted, amount: amount, period: next.key,
+    date: ledger.monthEnd(year, month)};
+}
+
+fn depreciatePeriod(book: map, year: int, month: int): array {
+  let results = [];
+  for asset in sorted(book) {
+    if (asset.status != "active") {
+      continue;
+    }
+    let next = nextPeriod(asset);
+    if (next != nil && next.year == year && next.month == month) {
+      results[len(results)] = depreciate(book, asset.code, year, month);
+    }
+  }
+  return results;
+}
+
+fn summary(book: map): map {
+  var cost = money.zero();
+  var accumulatedTotal = money.zero();
+  var active = 0;
+  for asset in book.assets {
+    cost = money.add(cost, asset.cost);
+    accumulatedTotal = money.add(accumulatedTotal, accumulated(asset));
+    if (asset.status == "active") {
+      active = active + 1;
+    }
+  }
+  return {
+    count: len(book.assets),
+    active: active,
+    cost: cost,
+    accumulated: accumulatedTotal,
+    bookValue: money.subtract(cost, accumulatedTotal),
+  };
+}
+
+fn toJson(asset: map): map {
+  let rows = [];
+  for item in asset.depreciations {
+    rows[len(rows)] = {
+      period: item.period,
+      date: item.date,
+      amount: money.formatPlain(item.amount),
+      entry: item.entry,
+    };
+  }
+  return {
+    code: asset.code,
+    name: asset.name,
+    date: asset.date,
+    cost: money.formatPlain(asset.cost),
+    residual: money.formatPlain(asset.residual),
+    lifeMonths: asset.lifeMonths,
+    assetAccount: asset.assetAccount,
+    accumulatedAccount: asset.accumulatedAccount,
+    expenseAccount: asset.expenseAccount,
+    status: asset.status,
+    depreciations: rows,
+  };
+}
+
+fn fromJson(data: any): map {
+  if (type(data) != "map") {
+    panic("activo: se esperaba un objeto");
+  }
+  let asset = create(data.code, data.name, data.date, data.cost,
+  data.residual == nil ? "0.00" : data.residual, int(data.lifeMonths),
+  data.assetAccount, data.accumulatedAccount, data.expenseAccount);
+  asset.status = data.status == nil ? "active" : data.status;
+  if (data.depreciations != nil) {
+    for item in data.depreciations {
+      asset.depreciations[len(asset.depreciations)] = {
+        period: item.period,
+        date: item.date,
+        amount: money.parse(item.amount),
+        entry: item.entry == nil ? "" : item.entry,
+      };
+    }
+  }
+  return asset;
+}

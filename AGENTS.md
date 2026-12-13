@@ -2,7 +2,8 @@
 
 Econova is a double-entry accounting system written in Oskel. It keeps an
 exact-decimal ledger, chart of accounts, third parties, VAT invoices and
-payments, period closing, text reports and JSON/CSV persistence.
+payments, fixed assets and depreciation, period closing, text reports and
+JSON/CSV persistence.
 
 ## Language policy
 
@@ -44,13 +45,14 @@ src/econova/parties.oskl      customers, suppliers and control accounts
 src/econova/journal.oskl      journal entry construction, validation and IDs
 src/econova/ledger.oskl       balances, reports data, closing, book container
 src/econova/invoices.oskl     sales/purchase invoices, VAT, payments, reversals
+src/econova/assets.oskl       fixed assets, straight-line depreciation and schedules
 src/econova/reports.oskl      Spanish text reports
 src/econova/persistence.oskl  JSON and CSV persistence
 src/econova/demo.oskl         reproducible demo ledger
 src/econova/cli.oskl          Spanish command-line interface
 src/econova/dashboard_view.oskl  native dashboard widget tree
 src/econova/ui_main.oskl      native SDL3/Skia dashboard entry point
-tests/*_test.oskl             eleven standalone test suites
+tests/*_test.oskl             standalone test suites
 docs/adr/                     architecture decision records
 ```
 
@@ -115,10 +117,10 @@ point.
   rules. Do not narrate the code or the change history.
 - Avoid parameter names that shadow Oskel builtins (`type`, `round`, `args`);
   use names such as `accountType`, `invoiceType` or `roundTo`.
-- Keep module boundaries: `money` and `journal` know nothing about invoices or
-  the CLI; `ledger` only knows accounts, parties and entries; `invoices`
-  composes entries; `reports` only reads the book; `cli` is the only layer that
-  touches files and standard output.
+- Keep module boundaries: `money` and `journal` know nothing about invoices,
+  assets or the CLI; `ledger` only knows accounts, parties and entries;
+  `invoices` and `assets` compose entries; `reports` only reads the book; `cli`
+  is the only layer that touches files and standard output.
 
 ## Change workflow
 

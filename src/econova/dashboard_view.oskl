@@ -6,6 +6,7 @@
 import std.ui as ui;
 import std.ui.layout as layout;
 import econova.accounts as accounts;
+import econova.assets as assets;
 import econova.demo as demo;
 import econova.invoices as invoices;
 import econova.journal as journal;
@@ -24,6 +25,8 @@ var position = ledger.balanceSheet(book, "");
 var vat = invoices.vatSummary(book, "", "");
 var invoiceData = invoices.list(book, "");
 var partyData = parties.sorted(book.parties);
+var assetData = assets.sorted(book);
+var assetSummary = assets.summary(book);
 var currency = book.company.currency;
 
 let background = 0xFFF3F4F6;
@@ -88,6 +91,11 @@ var historyDetailTitle: any = nil;
 var historyDetailMeta: any = nil;
 var historyDetailTable: any = nil;
 var selectedHistoryIndex = -1;
+var assetTable: any = nil;
+var assetDetailTitle: any = nil;
+var assetDetailMeta: any = nil;
+var assetDetailTable: any = nil;
+var selectedAssetIndex = -1;
 var rootWindow: any = nil;
 var chartEnabled = true;
 var dataPath = "";
@@ -197,7 +205,10 @@ fn navLabel(index: int): string {
     if (index == 4) {
       return "Terceros";
     }
-    return "Histórico";
+    if (index == 5) {
+      return "Histórico";
+    }
+    return "Activos";
   }
   if (index == 0) {
     return "D";
@@ -214,7 +225,10 @@ fn navLabel(index: int): string {
   if (index == 4) {
     return "T";
   }
-  return "H";
+  if (index == 5) {
+    return "H";
+  }
+  return "A";
 }
 
 fn navButton(index: int): any {
@@ -278,6 +292,7 @@ fn sidebarContent(): any {
   items[len(items)] = navButton(3);
   items[len(items)] = navButton(4);
   items[len(items)] = navButton(5);
+  items[len(items)] = navButton(6);
   let nav = layout.FlexLayout(layout.Direction.COLUMN, items).withGap(6);
   let footer = ui.Text(sidebarCollapsed ? "0.7" : "Oskel 0.7.0", 10)
   .withColor(headerMuted);
@@ -903,7 +918,7 @@ fn refreshAfterMutation(tab: int): void {
   loadBook(book);
   selectedTab = tab;
   tabContents = [summaryTab(chartEnabled), journalTab(), accountsTab(),
-  invoicesTab(), partiesTab(), historyTab()];
+  invoicesTab(), partiesTab(), historyTab(), assetsTab()];
   if (contentArea != nil) {
     contentArea.children = [tabContents[selectedTab]];
   }
@@ -1143,6 +1158,83 @@ fn historyTab(): any {
   ]));
 }
 
+fn assetRows(): array {
+  let rows = [];
+  for asset in assetData {
+    let next = assets.nextPeriod(asset);
+    rows[len(rows)] = [
+    asset.code,
+    asset.name,
+    longDate(asset.date),
+    amount(asset.cost),
+    amount(assets.accumulated(asset)),
+    amount(assets.bookValue(asset)),
+    str(asset.lifeMonths),
+    next == nil ? "completa" : next.key,
+    ];
+  }
+  return rows;
+}
+
+fn assetScheduleRows(asset: any): array {
+  let rows = [];
+  for row in assets.schedule(asset) {
+    rows[len(rows)] = [
+    row.period,
+    longDate(row.date),
+    amount(row.amount),
+    assets.isDepreciated(asset, row.period) ? "Depreciado" : "Pendiente",
+    ];
+  }
+  return rows;
+}
+
+fn showAsset(index: int): void {
+  if (index < 0 || index >= len(assetData)) {
+    return;
+  }
+  let asset = assetData[index];
+  selectedAssetIndex = index;
+  assetDetailTitle.content = asset.code + " · " + asset.name;
+  assetDetailMeta.content = "Costo " + amount(asset.cost)
+  + " · Depreciación " + amount(assets.accumulated(asset))
+  + " · Valor neto " + amount(assets.bookValue(asset))
+  + " · Vida " + str(asset.lifeMonths) + " meses";
+  assetDetailTable.rows = assetScheduleRows(asset);
+}
+
+fn assetsTab(): any {
+  assetDetailTitle = ui.Text("Seleccione un activo", 15).withColor(ink);
+  assetDetailMeta = ui.Text("Haga clic en una fila para ver su plan de depreciación.", 11)
+  .withColor(muted)
+  .withWrap();
+  assetDetailTable = ui.Table(
+  ["Período", "Fecha", "Importe", "Estado"], [])
+  .withColumnWeights([1, 1, 1, 1])
+  .withAlignments(["left", "left", "right", "center"])
+  .withRowHeight(24);
+  assetTable = ui.Table(
+  ["Código", "Activo", "Fecha", "Costo", "Depreciación", "Valor neto", "Vida", "Próximo"],
+  assetRows())
+  .withSelectable((index: int) => showAsset(index))
+  .withColumnWeights([1, 3, 1, 2, 2, 2, 1, 1])
+  .withAlignments(["left", "left", "left", "right", "right", "right", "center", "left"])
+  .withSize(11)
+  .withRowHeight(24);
+  let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
+  assetDetailTitle,
+  assetDetailMeta,
+  assetDetailTable,
+  ])).withRadius(8);
+  return card("Activos fijos", ui.Column(10, [
+  ui.Text("Costo " + amount(assetSummary.cost)
+  + " · Depreciación " + amount(assetSummary.accumulated)
+  + " · Valor neto " + amount(assetSummary.bookValue), 11).withColor(muted),
+  ui.Scroll(300, assetTable),
+  detail,
+  ]));
+}
+
 fn naturalBalance(account: any): any {
   let balance = ledger.accountBalance(book, account.code, "");
   return account.side == "credit" ? money.negate(balance) : balance;
@@ -1374,6 +1466,8 @@ fn loadBook(source: any): void {
   historyEndYear = history.currentYear();
   historyEntries = history.entries(book, historyEndYear);
   historyLabel = history.window(historyEndYear).label;
+  assetData = assets.sorted(book);
+  assetSummary = assets.summary(book);
   currency = book.company.currency;
 }
 
@@ -1388,11 +1482,11 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   if (selectedTab < 0) {
     selectedTab = 0;
   }
-  if (selectedTab >= 6) {
-    selectedTab = 5;
+  if (selectedTab >= 7) {
+    selectedTab = 6;
   }
   tabContents = [summaryTab(includeChart), journalTab(), accountsTab(),
-  invoicesTab(), partiesTab(), historyTab()];
+  invoicesTab(), partiesTab(), historyTab(), assetsTab()];
   contentArea = ui.Column(0, [tabContents[selectedTab]]);
   let body = ui.Column(16, [
   header(),

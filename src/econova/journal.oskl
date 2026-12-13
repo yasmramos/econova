@@ -4,7 +4,8 @@ import econova.money as money;
 
 // Journal entries: the unit posted to the ledger. Each line carries exactly one positive side.
 
-let ENTRY_TYPES = ["manual", "opening", "sale", "purchase", "receipt", "payment", "closing", "reversal"];
+let ENTRY_TYPES = ["manual", "opening", "sale", "purchase", "receipt", "payment",
+"closing", "reversal", "depreciation"];
 
 fn _normalizeType(entryType: string): string {
   switch (entryType.trim().lower()) {
@@ -15,6 +16,8 @@ fn _normalizeType(entryType: string): string {
     case "pago": { return "payment"; }
     case "cierre": { return "closing"; }
     case "anulacion": { return "reversal"; }
+    case "depreciacion": { return "depreciation"; }
+    case "depreciación": { return "depreciation"; }
   }
   return entryType.trim().lower();
 }
@@ -28,6 +31,7 @@ fn typeName(entryType: string): string {
     case "payment": { return "pago"; }
     case "closing": { return "cierre"; }
     case "reversal": { return "anulación"; }
+    case "depreciation": { return "depreciación"; }
   }
   return entryType;
 }

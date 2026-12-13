@@ -9,6 +9,7 @@ import econova.accounts as accounts;
 import econova.parties as parties;
 import econova.journal as journal;
 import econova.invoices as invoices;
+import econova.assets as assets;
 import econova.ledger as ledger;
 
 const ACCOUNT_WIDTH = 34;
@@ -502,6 +503,56 @@ fn periods(book: map, color: bool): string {
   }
   out.blank();
   out.line("Cierre mensual: cerrar-mes <año> <mes>.");
+  return out.toString();
+}
+
+fn fixedAssets(book: map, color: bool): string {
+  let out = Output(color);
+  _header(out, book, "Activos fijos y depreciación", "", "");
+  let rows = assets.sorted(book);
+  if (len(rows) == 0) {
+    out.line("No hay activos registrados.");
+    return out.toString();
+  }
+  out.line("Código      Nombre                    Fecha       Costo      Depreciación   Valor neto    Vida  Próximo");
+  out.separator();
+  for asset in rows {
+    let next = assets.nextPeriod(asset);
+    let nextLabel = next == nil ? "completa" : next.key;
+    out.line(asset.code.padEnd(10) + "  " + _name(asset.name, 24) + "  "
+    + asset.date + "  " + _amount(asset.cost) + "  " + _amount(assets.accumulated(asset))
+    + "  " + _amount(assets.bookValue(asset)) + "  "
+    + str(asset.lifeMonths).padStart(3) + "  " + nextLabel);
+  }
+  out.separator();
+  let total = assets.summary(book);
+  out.line("Activos: " + str(total.count) + "    Costo: " + money.format(total.cost)
+  + "    Depreciación: " + money.format(total.accumulated)
+  + "    Valor neto: " + money.format(total.bookValue));
+  return out.toString();
+}
+
+fn assetSchedule(book: map, code: string, color: bool): string {
+  let asset = assets.find(book, code);
+  if (asset == nil) {
+    panic("informe: no existe el activo '" + code + "'");
+  }
+  let out = Output(color);
+  _header(out, book, "Plan de depreciación · " + asset.code + "  " + asset.name, "", "");
+  out.line("Costo: " + money.format(asset.cost)
+  + "    Valor residual: " + money.format(asset.residual)
+  + "    Vida útil: " + str(asset.lifeMonths) + " meses");
+  out.line("Cuota mensual: " + money.format(assets.monthlyAmount(asset))
+  + "    Depreciación acumulada: " + money.format(assets.accumulated(asset))
+  + "    Valor neto: " + money.format(assets.bookValue(asset)));
+  out.blank();
+  out.line("Período     Fecha       Importe          Estado");
+  out.separator();
+  for row in assets.schedule(asset) {
+    let state = assets.isDepreciated(asset, row.period) ? "depreciado" : "pendiente";
+    out.line(row.period.padEnd(10) + "  " + row.date + "  " + _amount(row.amount)
+    + "  " + state);
+  }
   return out.toString();
 }
 
