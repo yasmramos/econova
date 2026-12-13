@@ -196,6 +196,12 @@ fn validate(entry: any, book: map): map {
   if (book.periods[year] == "closed") {
     panic("asiento: el ejercicio " + year + " está cerrado");
   }
+  let month = entry.date[0: 7];
+  // Annual closing entries belong to the last month but are allowed after it
+  // has been closed so the year can be closed in either order.
+  if (book.periods[month] == "closed" && entry.type != "closing") {
+    panic("asiento: el período " + month + " está cerrado");
+  }
   return entry;
 }
 

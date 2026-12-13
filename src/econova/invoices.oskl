@@ -274,6 +274,9 @@ fn validate(book: map, invoice: any): map {
   if (book.periods[invoice.date[0: 4]] == "closed") {
     panic("factura: el ejercicio " + invoice.date[0: 4] + " está cerrado");
   }
+  if (book.periods[invoice.date[0: 7]] == "closed") {
+    panic("factura: el período " + invoice.date[0: 7] + " está cerrado");
+  }
   return invoice;
 }
 
