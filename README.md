@@ -401,7 +401,7 @@ accepted: `1.234,56`, `1234.56`, `1234,56`, `$ 1.234,56`.
 Prices Resolution 340/2004, which regulates the adaptation of accounting and
 financial systems to the Cuban Accounting Standards.
 
-Implemented in Econova:
+Econova implements the accounting core covered by the resolution:
 
 - automatic balancing when a voucher is captured;
 - draft capture, posting and a historical journal;
@@ -414,7 +414,17 @@ Implemented in Econova:
 - report pages with entity, title, period, print date and page numbering;
 - a dedicated three-year historical file for posted vouchers.
 
-Still pending from the resolution: none.
+Econova does **not** implement the complete resolution. Cash/bank,
+inventories, payroll, consolidation, multi-user operation, audit trails,
+backup/restore traces, an installer and full user/operations manuals are
+outside the current scope. The annual close also needs a December-close gate,
+and invoice numbering is not yet automatic and consecutive.
+
+The detailed requirement-by-requirement assessment, findings and remediation
+roadmap are in
+[`docs/audits/resolucion-340-2004-audit.md`](docs/audits/resolucion-340-2004-audit.md).
+The audit is a technical assessment, not an official certification; Resolution
+340/2004 requires a dictamen from an authorized entity.
 
 ## Project structure
 
