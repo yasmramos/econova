@@ -32,6 +32,7 @@ fn create(company: any, initialAccounts: array, initialParties: array): map {
     byParty: {},
     entries: [],
     invoices: [],
+    assets: [],
     periods: {},
     closings: [],
   };
@@ -565,6 +566,17 @@ fn monthKey(year: int, month: int): string {
   return str(year) + "-" + text;
 }
 
+fn monthEnd(year: int, month: int): string {
+  if (month < 1 || month > 12) {
+    panic("período: el mes debe estar entre 1 y 12");
+  }
+  var day = str(_daysInMonth(year, month));
+  if (len(day) == 1) {
+    day = "0" + day;
+  }
+  return monthKey(year, month) + "-" + day;
+}
+
 fn isMonthOpen(book: map, year: int, month: int): bool {
   return book.periods[monthKey(year, month)] != "closed";
 }
@@ -590,12 +602,8 @@ fn closeMonth(book: map, year: int, month: int): map {
       panic("cierre: hay comprobantes en borrador en " + key);
     }
   }
-  var day = str(_daysInMonth(year, month));
-  if (len(day) == 1) {
-    day = "0" + day;
-  }
   book.periods[key] = "closed";
-  return {year: year, month: month, key: key, date: key + "-" + day};
+  return {year: year, month: month, key: key, date: monthEnd(year, month)};
 }
 
 // Zeroes income and expense accounts and transfers the result to 3100.

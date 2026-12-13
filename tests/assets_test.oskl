@@ -1,0 +1,94 @@
+import std.fs.dir as dir;
+import econova.money as money;
+import econova.assets as assets;
+import econova.ledger as ledger;
+import econova.persistence as persistence;
+import econova.reports as reports;
+
+let book = ledger.newBook(ledger.defaultCompany("Activos Test", "30-1", "$"));
+let equipment = assets.create("AF-001", "Equipo de cómputo", "2026-01-15",
+"1200.00", "0.00", 12, "1510", "1590", "5500");
+assets.add(book, equipment);
+
+assertEq(equipment.code, "AF-001");
+assertEq(money.format(assets.monthlyAmount(equipment)), "100,00");
+assertEq(len(assets.schedule(equipment)), 12);
+assertEq(assets.schedule(equipment)[0].period, "2026-01");
+assertEq(assets.schedule(equipment)[0].date, "2026-01-31");
+assertEq(assets.schedule(equipment)[11].date, "2026-12-31");
+assertEq(assets.nextPeriod(equipment).key, "2026-01");
+assertEq(pcall(() => assets.add(book, assets.create("AF-001", "Repetido",
+"2026-01-01", "10.00", "0.00", 1, "1510", "1590", "5500"))).ok, false);
+
+let january = assets.depreciate(book, "AF-001", 2026, 1);
+assertEq(january.period, "2026-01");
+assertEq(january.date, "2026-01-31");
+assertEq(money.format(january.amount), "100,00");
+assertEq(january.entry.type, "depreciation");
+assertEq(january.entry.date, "2026-01-31");
+assertEq(january.entry.lines[0].account, "5500");
+assertEq(january.entry.lines[1].account, "1590");
+assertEq(money.format(assets.accumulated(equipment)), "100,00");
+assertEq(money.format(assets.bookValue(equipment)), "1.100,00");
+assertEq(assets.nextPeriod(equipment).key, "2026-02");
+assertEq(pcall(() => assets.depreciate(book, "AF-001", 2026, 1)).ok, false);
+assertEq(pcall(() => assets.depreciate(book, "AF-001", 2026, 3)).ok, false);
+assertEq(assets.depreciate(book, "AF-001", 2026, 2).period, "2026-02");
+
+let path = "/tmp/econova-assets-test.json";
+if (dir.exists(path)) {
+  dir.remove(path);
+}
+persistence.save(book, path);
+let loaded = persistence.load(path);
+assertEq(len(loaded.assets), 1);
+assertEq(loaded.assets[0].code, "AF-001");
+assertEq(money.format(loaded.assets[0].cost), "1.200,00");
+assertEq(money.format(assets.accumulated(loaded.assets[0])), "200,00");
+assertEq(len(loaded.assets[0].depreciations), 2);
+assertEq(loaded.assets[0].depreciations[0].entry != "", true);
+
+let report = reports.fixedAssets(loaded, false);
+assertEq(report.contains("Activos fijos"), true);
+assertEq(report.contains("AF-001"), true);
+assertEq(report.contains("1.200,00"), true);
+let schedule = reports.assetSchedule(loaded, "AF-001", false);
+assertEq(schedule.contains("2026-12"), true);
+assertEq(schedule.contains("depreciado"), true);
+
+let rounding = ledger.newBook(ledger.defaultCompany("Redondeo", "30-1", "$"));
+let odd = assets.create("AF-002", "Mobiliario", "2026-01-01", "1000.00",
+"0.00", 3, "1500", "1590", "5500");
+assets.add(rounding, odd);
+let plan = assets.schedule(odd);
+assertEq(money.format(plan[0].amount), "333,33");
+assertEq(money.format(plan[1].amount), "333,33");
+assertEq(money.format(plan[2].amount), "333,34");
+_ = assets.depreciate(rounding, "AF-002", 2026, 1);
+_ = assets.depreciate(rounding, "AF-002", 2026, 2);
+_ = assets.depreciate(rounding, "AF-002", 2026, 3);
+assertEq(money.format(assets.accumulated(odd)), "1.000,00");
+assertEq(money.format(assets.bookValue(odd)), "0,00");
+assertEq(assets.nextPeriod(odd), nil);
+assertEq(pcall(() => assets.depreciate(rounding, "AF-002", 2026, 4)).ok, false);
+
+let closed = ledger.newBook(ledger.defaultCompany("Cerrado", "30-1", "$"));
+let closedAsset = assets.create("AF-003", "Vehículo", "2026-01-01", "600.00",
+"0.00", 6, "1510", "1590", "5500");
+assets.add(closed, closedAsset);
+_ = ledger.closeMonth(closed, 2026, 1);
+assertEq(pcall(() => assets.depreciate(closed, "AF-003", 2026, 1)).ok, false);
+
+assertEq(pcall(() => assets.create("AF-004", "Malo", "2026-01-01", "100.00",
+"100.00", 6, "1510", "1590", "5500")).ok, false);
+assertEq(pcall(() => assets.add(book, assets.create("AF-005", "Mala cuenta",
+"2026-01-01", "100.00", "0.00", 6, "5500", "1590", "5500"))).ok, false);
+
+let totals = assets.summary(book);
+assertEq(totals.count, 1);
+assertEq(money.format(totals.cost), "1.200,00");
+assertEq(money.format(totals.accumulated), "200,00");
+assertEq(money.format(totals.bookValue), "1.000,00");
+
+dir.remove(path);
+print("assets_test: ok");

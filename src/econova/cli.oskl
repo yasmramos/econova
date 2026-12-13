@@ -8,6 +8,7 @@ import econova.accounts as accounts;
 import econova.parties as parties;
 import econova.journal as journal;
 import econova.invoices as invoices;
+import econova.assets as assets;
 import econova.ledger as ledger;
 import econova.reports as reports;
 import econova.history as history;
@@ -41,6 +42,8 @@ fn spec(): map {
     {name: "agrupadora", kind: "flag",
       help: "Crea una cuenta agrupadora (no imputable)."},
     {name: "notas", kind: "string", def: "", help: "Observaciones de una factura."},
+    {name: "residual", kind: "string", def: "0.00",
+      help: "Valor residual de un activo fijo."},
     ],
     positionals: [
     {name: "command"},
@@ -69,6 +72,7 @@ fn helpText(): string {
   + "      --vencimiento <f>    Vencimiento de una factura\n"
   + "      --agrupadora         Crea una cuenta agrupadora (no imputable)\n"
   + "      --notas <texto>      Observaciones de una factura\n"
+  + "      --residual <importe> Valor residual de un activo fijo\n"
   + "\n"
   + "Comandos:\n"
   + "  demo                     Imprime un libro de ejemplo completo.\n"
@@ -94,6 +98,12 @@ fn helpText(): string {
   + "  factura cobrar <id> <cuenta> [fecha] [importe]\n"
   + "  factura pagar <id> <cuenta> [fecha] [importe]\n"
   + "  factura anular <id> [fecha]\n"
+  + "  activo agregar <código> <nombre> <fecha> <costo> <meses> <activo> <dep. acum.> <gasto>\n"
+  + "  activo listar            Lista los activos fijos.\n"
+  + "  activo ver <código>      Plan de depreciación de un activo.\n"
+  + "  activo depreciar <código> <año> <mes>\n"
+  + "  activo depreciar-periodo <año> <mes>\n"
+  + "  activos                  Informe de activos fijos y depreciación.\n"
   + "  diario                   Libro diario.\n"
   + "  mayor <cuenta>           Libro mayor de una cuenta.\n"
   + "  balance                  Balance de comprobación (sumas y saldos).\n"
@@ -419,6 +429,67 @@ fn _invoiceCommand(book: map, arguments: array, options: map, data: string): int
   return 2;
 }
 
+fn _assetCommand(book: map, arguments: array, options: map, data: string): int {
+  if (len(arguments) == 0) {
+    panic(_usage("activo listar | agregar | ver | depreciar | depreciar-periodo"));
+  }
+  let color = options.color == true;
+  let action = arguments[0];
+  if (action == "listar") {
+    if (len(arguments) != 1) {
+      panic(_usage("activo listar"));
+    }
+    print(reports.fixedAssets(book, color));
+    return 0;
+  }
+  if (action == "ver") {
+    if (len(arguments) != 2) {
+      panic(_usage("activo ver <código>"));
+    }
+    print(reports.assetSchedule(book, arguments[1], color));
+    return 0;
+  }
+  if (action == "agregar") {
+    if (len(arguments) != 9) {
+      panic(_usage("activo agregar <código> <nombre> <fecha> <costo> <meses> <activo> <dep. acum.> <gasto>"));
+    }
+    let asset = assets.create(arguments[1], arguments[2], arguments[3], arguments[4],
+    _textOption(options, "residual", "0.00"), int(arguments[5]), arguments[6],
+    arguments[7], arguments[8]);
+    assets.add(book, asset);
+    persistence.save(book, data);
+    print("Activo agregado: " + asset.code + "  " + asset.name
+    + "  (cuota " + money.format(assets.monthlyAmount(asset)) + ")");
+    return 0;
+  }
+  if (action == "depreciar") {
+    if (len(arguments) != 4) {
+      panic(_usage("activo depreciar <código> <año> <mes>"));
+    }
+    let result = assets.depreciate(book, arguments[1], int(arguments[2]), int(arguments[3]));
+    persistence.save(book, data);
+    print("Depreciación " + result.period + ": " + money.format(result.amount)
+    + "  Asiento: " + result.entry.id);
+    return 0;
+  }
+  if (action == "depreciar-periodo") {
+    if (len(arguments) != 3) {
+      panic(_usage("activo depreciar-periodo <año> <mes>"));
+    }
+    let results = assets.depreciatePeriod(book, int(arguments[1]), int(arguments[2]));
+    persistence.save(book, data);
+    var total = money.zero();
+    for result in results {
+      total = money.add(total, result.amount);
+    }
+    print("Activos depreciados: " + str(len(results))
+    + "  Importe: " + money.format(total));
+    return 0;
+  }
+  panic(_usage("activo listar | agregar | ver | depreciar | depreciar-periodo"));
+  return 2;
+}
+
 fn _runWithBook(command: string, arguments: array, options: map, data: string): int {
   let book = persistence.load(data);
   let color = options.color == true;
@@ -450,6 +521,13 @@ fn _runWithBook(command: string, arguments: array, options: map, data: string): 
   }
   if (command == "factura") {
     return _invoiceCommand(book, arguments, options, data);
+  }
+  if (command == "activo") {
+    return _assetCommand(book, arguments, options, data);
+  }
+  if (command == "activos") {
+    print(reports.fixedAssets(book, color));
+    return 0;
   }
   if (command == "diario") {
     print(reports.journalReport(book, period.from, period.to, color));

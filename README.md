@@ -58,19 +58,23 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   entries; annual closing zeroes income and expenses and transfers the result
   to retained earnings (`3100`). After closing, the fiscal year accepts no more
   entries.
+- **Fixed assets and straight-line depreciation**: asset register with cost,
+  residual value, useful life and the asset, accumulated-depreciation and
+  expense accounts. The monthly quota, accumulated depreciation, net book
+  value and full schedule are calculated exactly; each depreciation posts a
+  balanced entry and respects closed periods.
 - **Reports**: trial balance (totals and balances), income statement, statement
   of financial position, journal, general ledger, VAT summary with invoice
-  detail, third-party subsidiary ledger, account current, entry voucher and
-  invoice list/detail. Every page carries the entity, report title, period,
-  print date and page number.
+  detail, third-party subsidiary ledger, account current, entry voucher,
+  invoice list/detail, fixed-asset register and depreciation schedule. Every
+  page carries the entity, report title, period, print date and page number.
 - **Three-year historical file**: lists posted vouchers from the current and
   the two previous fiscal years, with their lines, status and totals.
 - **JSON persistence** with amounts as decimal text and **CSV** for the journal
   (export and import).
 - **Spanish CLI**, stable exit codes and the money format `1.234,56`.
 - **Tests** for money, accounts, journal, ledger, periods, invoices, reports,
-  history,
-  persistence, demo, CLI and the dashboard data/UI tree.
+  history, fixed assets, persistence, demo, CLI and the dashboard data/UI tree.
 
 ## Requirements
 
@@ -168,6 +172,9 @@ The window has a collapsible sidebar with this navigation:
 - **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
   filters and a detail card for the selected invoice.
 - **Terceros**: customers and suppliers with their closing balance.
+- **Activos**: fixed-asset register with cost, accumulated depreciation, net
+  book value, useful life and next depreciation period. Selecting an asset
+  shows its full monthly depreciation schedule.
 
 Use the `«` button to collapse the sidebar to an icon rail and `»` to expand it
 again. The active item is highlighted in blue.
@@ -195,7 +202,7 @@ renderer; the SDL3/Skia window paints the same tree. They are not browser or
 WebAssembly captures.
 
 The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
-`--tab dashboard|comprobantes|clasificador|facturas|terceros`,
+`--tab dashboard|comprobantes|clasificador|facturas|terceros|activos`,
 `--datos <path>` to load a saved book, `--frames <n>` to bound the loop and
 `--dump` to print the display list as JSON (useful for headless rendering and
 tests). With `--datos`, accounts and entries created from the forms are saved
@@ -283,6 +290,12 @@ work with another file.
 | `factura cobrar <id> <account> [date] [amount]` | Collects a sales invoice. |
 | `factura pagar <id> <account> [date] [amount]` | Pays a purchase invoice. |
 | `factura anular <id> [date]` | Voids an invoice without payments. |
+| `activo agregar <code> <name> <date> <cost> <months> <asset> <accumulated> <expense>` | Registers a fixed asset. |
+| `activo listar` | Lists fixed assets and their net book value. |
+| `activo ver <code>` | Shows the depreciation schedule for one asset. |
+| `activo depreciar <code> <year> <month>` | Posts one monthly depreciation. |
+| `activo depreciar-periodo <year> <month>` | Posts the depreciation of every eligible asset. |
+| `activos` | Fixed-asset and depreciation report. |
 | `diario` | Journal. |
 | `mayor <account>` | General ledger for one account. |
 | `balance` | Trial balance (totals and balances). |
@@ -319,6 +332,7 @@ work with another file.
 | `--vencimiento <date>` | Invoice due date (default, 30 days). |
 | `--agrupadora` | Creates a grouping (non-postable) account. |
 | `--notas <text>` | Invoice notes. |
+| `--residual <amount>` | Residual value for a fixed asset. |
 
 ### Input formats
 
@@ -356,6 +370,12 @@ accepted: `1.234,56`, `1234.56`, `1234,56`, `$ 1.234,56`.
   net and `2100 IVA débito fiscal` (VAT payable) for the tax. A purchase debits
   the expense or inventory for the net and `1200 IVA crédito fiscal` (VAT
   receivable) for the tax, and credits payables for the total.
+- **Depreciation**: straight-line over the asset's useful life, starting in
+  the acquisition month. The monthly quota is rounded half up; the final month
+  absorbs the rounding difference so the accumulated amount is exact. Each
+  depreciation debits the expense account and credits accumulated
+  depreciation; a closed period rejects it. Registering an asset does not
+  create its acquisition entry.
 - **Closing**: the closing entry debits each income account with a credit
   balance, credits each expense account with a debit balance and transfers the
   difference to `3100 Resultados acumulados` (retained earnings). The closing
@@ -414,6 +434,7 @@ econova/
 │       ├── journal.oskl        construction, validation and ids
 │       ├── ledger.oskl         balances, trial balance, results, position, closing
 │       ├── invoices.oskl       sales, purchases, VAT, receipts and payments
+│       ├── assets.oskl         fixed assets and straight-line depreciation
 │       ├── reports.oskl        text reports
 │       ├── history.oskl        three-year historical file
 │       ├── persistence.oskl    JSON and CSV
@@ -476,7 +497,8 @@ The whole book lives in one readable JSON file:
   "version": 1,
   "company": {"name": "Mi PyME SRL", "taxId": "30-12345678-9", "currency": "$"},
   "accounts": [{"code": "1000", "name": "Caja", "type": "asset", "side": "debit", "postable": true}],
-  "entries": [{"id": "A-...", "number": 1, "posted": true, "date": "2026-01-05", "type": "sale", "lines": [{"account": "1100", "debit": "30250.00", "credit": "0.00"}]}]
+  "entries": [{"id": "A-...", "number": 1, "posted": true, "date": "2026-01-05", "type": "sale", "lines": [{"account": "1100", "debit": "30250.00", "credit": "0.00"}]}],
+  "assets": [{"code": "AF-001", "name": "Equipo de cómputo", "date": "2026-01-01", "cost": "1200.00", "residual": "0.00", "lifeMonths": 12, "assetAccount": "1510", "accumulatedAccount": "1590", "expenseAccount": "5500", "status": "active", "depreciations": []}]
 }
 ```
 
@@ -491,14 +513,14 @@ back up, copy the JSON file. To exchange the journal with another tool, use
 ## Scope and next steps
 
 Econova is a general, didactic accounting system, not an ERP. It does not
-include multi-currency, automatic bank reconciliation, payroll, automatic
-depreciation, budgets, perpetual inventory, user permissions, a database or a
-GUI. The architecture is split into modules so they can be added without
-touching the core:
+include multi-currency, automatic bank reconciliation, payroll, budgets,
+perpetual inventory, user permissions, a database or a web/multi-user GUI. The
+architecture is split into modules so they can be added without touching the
+core:
 
 - `money.oskl` and `journal.oskl` know nothing about invoices or the CLI.
 - `ledger.oskl` only knows accounts, third parties and journal entries.
-- `invoices.oskl` composes entries and prints nothing.
+- `invoices.oskl` and `assets.oskl` compose entries and print nothing.
 - `reports.oskl` only reads the book.
 - `cli.oskl` is the only layer that touches files and standard output.
 

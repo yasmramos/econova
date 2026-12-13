@@ -43,7 +43,7 @@ Internal values are translated at the presentation boundary:
 | `debit` / `credit` | `deudora` / `acreedora` |
 | `sale` / `purchase` | `venta` / `compra` |
 | `pending` / `paid` / `voided` | `pendiente` / `pagada` / `anulada` |
-| `opening` / `sale` / `purchase` / `receipt` / `payment` / `closing` / `reversal` | `apertura` / `venta` / `compra` / `cobro` / `pago` / `cierre` / `anulación` |
+| `opening` / `sale` / `purchase` / `receipt` / `payment` / `closing` / `reversal` / `depreciation` | `apertura` / `venta` / `compra` / `cobro` / `pago` / `cierre` / `anulación` / `depreciación` |
 
 The mapping lives in `accounts.typeName`, `accounts.sideName`,
 `invoices.typeName`, `invoices.statusName` and `journal.typeName`. Spanish

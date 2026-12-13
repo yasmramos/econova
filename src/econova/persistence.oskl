@@ -9,6 +9,7 @@ import econova.accounts as accounts;
 import econova.parties as parties;
 import econova.journal as journal;
 import econova.invoices as invoices;
+import econova.assets as assets;
 import econova.ledger as ledger;
 
 // JSON for the full ledger and CSV for the journal. Amounts are stored as decimal text.
@@ -63,6 +64,10 @@ fn toJson(book: map): map {
   for closing in book.closings {
     closingsJson[len(closingsJson)] = _closingJson(closing);
   }
+  let assetsJson = [];
+  for asset in book.assets {
+    assetsJson[len(assetsJson)] = assets.toJson(asset);
+  }
   return {
     version: VERSION,
     company: _companyJson(book.company),
@@ -70,6 +75,7 @@ fn toJson(book: map): map {
     parties: partiesJson,
     entries: entriesJson,
     invoices: invoicesJson,
+    assets: assetsJson,
     periods: book.periods,
     closings: closingsJson,
   };
@@ -107,6 +113,11 @@ fn _bookFromJson(data: any): map {
       let invoice = invoices.fromJson(item);
       invoices.validate(book, invoice);
       book.invoices[len(book.invoices)] = invoice;
+    }
+  }
+  if (data.assets != nil) {
+    for item in data.assets {
+      assets.add(book, assets.fromJson(item));
     }
   }
   if (data.periods != nil) {
