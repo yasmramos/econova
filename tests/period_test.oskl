@@ -1,0 +1,73 @@
+import std.fs.dir as dir;
+import econova.money as money;
+import econova.journal as journal;
+import econova.ledger as ledger;
+import econova.persistence as persistence;
+import econova.reports as reports;
+
+let book = ledger.newBook(ledger.defaultCompany("Períodos Test", "30-1", "$"));
+ledger.registerSimple(book, "2026-01-05", "Apertura", "AP", "apertura",
+"1000", "3000", money.parse("500.00"));
+ledger.registerSimple(book, "2026-01-20", "Venta", "V1", "venta",
+"1100", "4100", money.parse("100.00"));
+
+assertEq(ledger.monthKey(2026, 1), "2026-01");
+assertEq(ledger.isMonthOpen(book, 2026, 1), true);
+assertEq(ledger.isMonthOpen(book, 2026, 2), true);
+assertEq(pcall(() => ledger.closeMonth(book, 2026, 2)).ok, false);
+assertEq(pcall(() => ledger.closeMonth(book, 2026, 13)).ok, false);
+
+let january = ledger.closeMonth(book, 2026, 1);
+assertEq(january.key, "2026-01");
+assertEq(january.date, "2026-01-31");
+assertEq(ledger.isMonthOpen(book, 2026, 1), false);
+assertEq(pcall(() => ledger.closeMonth(book, 2026, 1)).ok, false);
+assertEq(pcall(() => ledger.registerSimple(book, "2026-01-25", "Tarde", "", "manual",
+"1000", "3000", money.parse("1.00"))).ok, false);
+
+ledger.saveDraft(book, journal.create("2026-02-10", "Borrador de febrero", "", "manual", [
+journal.debitLine("1000", money.parse("2.00")),
+journal.creditLine("3000", money.parse("2.00")),
+]));
+assertEq(pcall(() => ledger.closeMonth(book, 2026, 2)).ok, false);
+ledger.deleteDraft(book, book.entries[len(book.entries) - 1].id);
+
+let february = ledger.closeMonth(book, 2026, 2);
+assertEq(february.date, "2026-02-28");
+assertEq(pcall(() => ledger.registerSimple(book, "2026-02-15", "Tarde", "", "manual",
+"1000", "3000", money.parse("1.00"))).ok, false);
+
+let leap = ledger.newBook(ledger.defaultCompany("Bisiesto", "30-1", "$"));
+ledger.closeMonth(leap, 2028, 1);
+assertEq(ledger.closeMonth(leap, 2028, 2).date, "2028-02-29");
+
+let path = "/tmp/econova-period-test.json";
+if (dir.exists(path)) {
+  dir.remove(path);
+}
+persistence.save(book, path);
+let loaded = persistence.load(path);
+assertEq(loaded.periods["2026-01"], "closed");
+assertEq(loaded.periods["2026-02"], "closed");
+let periodReport = reports.periods(loaded, false);
+assertEq(periodReport.contains("2026-01"), true);
+assertEq(periodReport.contains("cerrado"), true);
+
+let closingBook = ledger.newBook(ledger.defaultCompany("Cierre", "30-1", "$"));
+ledger.registerSimple(closingBook, "2026-01-05", "Venta", "V1", "venta",
+"1100", "4100", money.parse("100.00"));
+var month = 1;
+while (month <= 12) {
+  _ = ledger.closeMonth(closingBook, 2026, month);
+  month = month + 1;
+}
+let closing = ledger.closeYear(closingBook, 2026, "");
+assertEq(closing.entry != "", true);
+assertEq(ledger.isPeriodOpen(closingBook, 2026), false);
+assertEq(pcall(() => ledger.closeMonth(closingBook, 2026, 12)).ok, false);
+
+if (dir.exists(path)) {
+  dir.remove(path);
+}
+
+print("period_test: ok");
