@@ -19,13 +19,13 @@ fn book(): map {
   parties.create("PROV001", "Insumos del Sur SRL", parties.PartyType.Supplier,
   "30-70999888-1", "2000"));
 
-  ledger.register(ledgerBook, journal.create("2026-01-01", "Apertura de ejercicio", "AP-2026",
-  "apertura", [
+  ledger.openBalances(ledgerBook, "2026-01-01", [
   journal.debitLine("1000", money.parse("50000.00")),
   journal.debitLine("1010", money.parse("120000.00")),
   journal.debitLine("1300", money.parse("30000.00")),
   journal.creditLine("3000", money.parse("200000.00")),
-  ]));
+  ]);
+  ledger.closeOpening(ledgerBook);
 
   invoices.register(ledgerBook, invoices.create("venta", "0001-2026", "CLI001", "2026-01-05", "",
   [invoices.line("Servicios de consultoría", "4100", "1", "25000.00", "21")], ""));

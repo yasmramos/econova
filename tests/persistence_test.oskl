@@ -83,6 +83,11 @@ assertEq(withVoided.entries[0].voidedBy != "", true);
 assertEq(len(withVoided.entries), len(voidable.entries));
 
 let closedBook = demo.book();
+var closeMonth = 1;
+while (closeMonth <= 12) {
+  _ = ledger.closeMonth(closedBook, 2026, closeMonth);
+  closeMonth = closeMonth + 1;
+}
 let closing = ledger.closeYear(closedBook, 2026, "");
 persistence.save(closedBook, path);
 let withClosing = persistence.load(path);

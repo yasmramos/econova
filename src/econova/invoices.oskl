@@ -89,6 +89,39 @@ fn typeName(invoiceType: string): string {
   return _normalizeType(invoiceType) == "sale" ? "venta" : "compra";
 }
 
+fn _digitsOnly(text: string): bool {
+  if (len(text) == 0) {
+    return false;
+  }
+  for character in text.chars() {
+    if (character < "0" || character > "9") {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Next number for the type and year, e.g. 0004-2026.
+fn nextNumber(book: map, invoiceType: string, date: string): string {
+  let kind = _normalizeType(invoiceType);
+  let year = journal.normalizeDate(date)[0: 4];
+  var highest = 0;
+  for invoice in book.invoices {
+    if (invoice.type != kind) {
+      continue;
+    }
+    let parts = invoice.number.split("-");
+    if (len(parts) < 2 || parts[1] != year || !_digitsOnly(parts[0])) {
+      continue;
+    }
+    let value = int(parts[0]);
+    if (value > highest) {
+      highest = value;
+    }
+  }
+  return str(highest + 1).padStart(4, "0") + "-" + year;
+}
+
 fn statusName(status: string): string {
   switch (status) {
     case "pending": { return "pendiente"; }

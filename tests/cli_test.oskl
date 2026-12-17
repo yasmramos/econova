@@ -54,6 +54,9 @@ assertEq(cli.run(["asiento", "eliminar", voidable.id, "-d", path]), 1);
 
 assertEq(cli.run(["factura", "venta", "0001-2026", "C1", "2026-01-03",
 "Servicio|4100|1|50|21", "-d", path]), 0);
+assertEq(cli.run(["factura", "venta", "C1", "2026-01-06",
+"Servicio automático|4100|1|25|21", "-d", path]), 0);
+assertEq(cli.run(["factura", "ver", "V-0002-2026", "-d", path]), 0);
 assertEq(cli.run(["factura", "listar", "-d", path]), 0);
 assertEq(cli.run(["factura", "ver", "V-0001-2026", "-d", path]), 0);
 assertEq(cli.run(["factura", "pagar", "V-0001-2026", "1010", "-d", path]), 1);
@@ -79,7 +82,7 @@ assertEq(cli.run(["exportar", csvPath, "-d", path]), 0);
 assertEq(cli.run(["iniciar", "-d", path2]), 0);
 assertEq(cli.run(["tercero", "agregar", "C1", "Cliente Uno", "cliente", "-d", path2]), 0);
 assertEq(cli.run(["importar", csvPath, "-d", path2]), 0);
-assertEq(len(persistence.load(path2).entries), 5);
+assertEq(len(persistence.load(path2).entries), 6);
 
 assertEq(cli.run(["activo", "agregar", "AF-001", "Equipo de cómputo",
 "2026-01-15", "1200", "12", "1510", "1590", "5500", "-d", path]), 0);
@@ -96,6 +99,12 @@ assertEq(cli.run(["cerrar-mes", "2026", "1", "-d", path]), 0);
 assertEq(cli.run(["asiento", "2026-01-20", "Tarde", "1010:1:", "3000::1", "-d", path]), 1);
 assertEq(cli.run(["cerrar-mes", "2026", "2", "-d", path]), 0);
 assertEq(cli.run(["cerrar-mes", "2026", "3", "-d", path]), 0);
+assertEq(cli.run(["cerrar", "2026", "-d", path]), 1);
+var closeMonth = 4;
+while (closeMonth <= 12) {
+  assertEq(cli.run(["cerrar-mes", "2026", str(closeMonth), "-d", path]), 0);
+  closeMonth = closeMonth + 1;
+}
 assertEq(cli.run(["cerrar", "2026", "-d", path]), 0);
 assertEq(cli.run(["asiento", "2026-06-01", "Tarde", "1010:1:", "3000::1", "-d", path]), 1);
 assertEq(cli.run(["balance", "-d", path]), 0);

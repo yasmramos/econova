@@ -1,0 +1,87 @@
+import std.fs.dir as dir;
+import econova.money as money;
+import econova.journal as journal;
+import econova.ledger as ledger;
+import econova.persistence as persistence;
+import econova.cli as cli;
+
+let path = "/tmp/econova-opening-test.json";
+let cliPath = "/tmp/econova-opening-cli.json";
+for file in [path, cliPath] {
+  if (dir.exists(file)) {
+    dir.remove(file);
+  }
+}
+
+let book = ledger.newBook(ledger.defaultCompany("Apertura Test", "30-1", "$"));
+assertEq(ledger.openingStatus(book).exists, false);
+
+let entry = ledger.openBalances(book, "2026-01-01", [
+journal.debitLine("1000", money.parse("1000.00")),
+journal.debitLine("1010", money.parse("500.00")),
+journal.creditLine("3000", money.parse("1500.00")),
+]);
+assertEq(entry.type, "opening");
+assertEq(entry.posted, true);
+assertEq(ledger.openingStatus(book).exists, true);
+assertEq(ledger.openingStatus(book).closed, false);
+
+assertEq(pcall(() => ledger.registerSimple(book, "2026-01-02", "Tarde", "", "manual",
+"1000", "3000", money.parse("1.00"))).ok, false);
+assertEq(pcall(() => ledger.closeMonth(book, 2026, 1)).ok, false);
+assertEq(pcall(() => ledger.openBalances(book, "2026-01-03", [
+journal.debitLine("1000", money.parse("1.00")),
+journal.creditLine("3000", money.parse("1.00")),
+])).ok, false);
+
+let closed = ledger.closeOpening(book);
+assertEq(closed.entry, entry.id);
+assertEq(ledger.openingStatus(book).closed, true);
+assertEq(pcall(() => ledger.closeOpening(book)).ok, false);
+assertEq(pcall(() => ledger.openBalances(book, "2026-01-03", [
+journal.debitLine("1000", money.parse("1.00")),
+journal.creditLine("3000", money.parse("1.00")),
+])).ok, false);
+
+let normal = ledger.registerSimple(book, "2026-01-02", "Venta", "V1", "manual",
+"1100", "4100", money.parse("10.00"));
+assertEq(normal.posted, true);
+
+persistence.save(book, path);
+let loaded = persistence.load(path);
+assertEq(loaded.openingClosed, true);
+assertEq(loaded.openingEntry, entry.id);
+assertEq(ledger.openingStatus(loaded).closed, true);
+assertEq(ledger.openingStatus(loaded).entry.id, entry.id);
+
+let unbalanced = ledger.newBook(ledger.defaultCompany("Apertura Mala", "30-1", "$"));
+assertEq(pcall(() => ledger.openBalances(unbalanced, "2026-01-01", [
+journal.debitLine("1000", money.parse("100.00")),
+journal.creditLine("3000", money.parse("90.00")),
+])).ok, false);
+assertEq(ledger.openingStatus(unbalanced).exists, false);
+
+let late = ledger.newBook(ledger.defaultCompany("Apertura Tarde", "30-1", "$"));
+ledger.registerSimple(late, "2026-01-01", "Primero", "", "manual",
+"1000", "3000", money.parse("1.00"));
+assertEq(pcall(() => ledger.openBalances(late, "2026-01-02", [
+journal.debitLine("1000", money.parse("1.00")),
+journal.creditLine("3000", money.parse("1.00")),
+])).ok, false);
+
+assertEq(cli.run(["iniciar", "-d", cliPath]), 0);
+assertEq(cli.run(["apertura", "2026-01-01", "1000:100:", "3000::100", "-d", cliPath]), 0);
+assertEq(cli.run(["apertura", "-d", cliPath]), 0);
+assertEq(cli.run(["asiento", "2026-01-02", "Tarde", "1010:1:", "3000::1",
+"-d", cliPath]), 1);
+assertEq(cli.run(["apertura", "cerrar", "-d", cliPath]), 0);
+assertEq(cli.run(["apertura", "ver", "-d", cliPath]), 0);
+assertEq(cli.run(["asiento", "2026-01-02", "Venta", "1010:1:", "3000::1",
+"-d", cliPath]), 0);
+
+for file in [path, cliPath] {
+  if (dir.exists(file)) {
+    dir.remove(file);
+  }
+}
+print("opening_test: ok");
