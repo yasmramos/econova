@@ -496,11 +496,14 @@ OSKEL_MODULE_ROOT=src OSKEL_STDLIB=/path/to/Oskel/std \
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): on every push to `main` and every pull
-  request it runs formatting, compilation, lint, `oskelp test`, the native
+  request it runs formatting, compilation, lint, `oskelp test`, the Linux native
   build and a byte-for-byte comparison of `demo` between the VM and the binary.
+  A second job builds the Windows x86-64 binary and runs the same parity check.
 - **Release** (`.github/workflows/release.yml`): when a `v*` tag is published it
-  repeats the tests, builds the Linux x86-64 binary, creates a tar.gz with a
-  checksum and creates the GitHub release.
+  repeats the tests, builds the Linux x86-64 and Windows x86-64 binaries,
+  creates a tar.gz/zip with a checksum for each and creates the GitHub release.
+  The assets are `econova-<tag>-linux-x86_64.tar.gz` and
+  `econova-<tag>-windows-x86_64.zip`, each with a `.sha256` file.
 
 To publish a version:
 

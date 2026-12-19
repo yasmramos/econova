@@ -95,11 +95,11 @@ The VM and the hosted native binary must produce byte-identical `demo` output.
 ## CI/CD
 
 - `.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
-  format check, compile, lint, `oskelp test`, native build and VM/native demo
-  parity.
+  format check, compile, lint, `oskelp test`, Linux native build and VM/native
+  demo parity, plus a Windows native build with the same parity check.
 - `.github/workflows/release.yml` runs on tags matching `v*`: it repeats the
-  tests, builds the Linux x86-64 binary, packages it with a checksum and
-  publishes a GitHub release.
+  Linux tests, builds the Linux x86-64 and Windows x86-64 binaries, packages
+  each with a checksum and publishes a GitHub release.
 
 Do not add a separate test runner script; `oskelp test` is the supported entry
 point.

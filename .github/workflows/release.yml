@@ -12,14 +12,23 @@ env:
   OSKEL_VERSION: v0.7.0
 
 jobs:
-  release:
-    name: Build and publish release
-    runs-on: ubuntu-latest
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Oskel ${{ env.OSKEL_VERSION }}
+      - name: Install Oskel ${{ env.OSKEL_VERSION }} (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -32,10 +41,35 @@ jobs:
           tar -xzf "/tmp/${archive}" -C "$HOME/.oskel"
           echo "$HOME/.oskel/bin" >> "$GITHUB_PATH"
 
+      - name: Install Oskel ${{ env.OSKEL_VERSION }} (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "https://github.com/yasmramos/Oskel/releases/download/$env:OSKEL_VERSION"
+          $archive = "oskel-windows-x64.zip"
+          $download = Join-Path $env:RUNNER_TEMP $archive
+          $sums = Join-Path $env:RUNNER_TEMP 'SHA256SUMS'
+          Invoke-WebRequest -Uri "$base/$archive" -OutFile $download
+          Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile $sums
+          $expected = ((Select-String -Path $sums -Pattern " $archive$").Line -split '\s+')[0]
+          $actual = (Get-FileHash $download -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "checksum mismatch for $archive" }
+          Expand-Archive -Path $download -DestinationPath (Join-Path $env:USERPROFILE '.oskel') -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:USERPROFILE '.oskel\bin')
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Test
+        # The suites use POSIX `/tmp` paths, so the test gate stays on Linux;
+        # the Windows job verifies the built binary against the VM instead.
+        if: runner.os == 'Linux'
         run: oskelp test
 
-      - name: Build and package
+      - name: Build and package (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -47,16 +81,65 @@ jobs:
           tar -C dist -czf "$archive" .
           sha256sum "$archive" > "$archive.sha256"
 
-      - name: Publish GitHub release
+      - name: Build and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CC: cl
+        run: |
+          $ErrorActionPreference = 'Stop'
+          oskel build src/main.oskl --mode hosted -o econova.exe
+          if ($LASTEXITCODE -ne 0) { throw "oskel build failed with exit code $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item econova.exe dist/
+          Copy-Item README.md, LICENSE dist/
+          $archive = "econova-$env:GITHUB_REF_NAME-windows-x86_64.zip"
+          Compress-Archive -Path dist\* -DestinationPath $archive -Force
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $archive`n")
+
+      - name: Verify VM/native demo parity (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          oskel src/main.oskl demo > demo-vm.txt
+          ./econova.exe demo > demo-native.txt
+          diff -u demo-vm.txt demo-native.txt
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: econova-${{ matrix.platform }}
+          path: |
+            econova-*.tar.gz
+            econova-*.zip
+            econova-*.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
+          ls -l dist
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" econova-*.tar.gz econova-*.sha256 --clobber
+            gh release upload "$TAG" dist/econova-*.tar.gz dist/econova-*.zip dist/econova-*.sha256 --clobber
           else
-            gh release create "$TAG" econova-*.tar.gz econova-*.sha256 \
+            gh release create "$TAG" dist/econova-*.tar.gz dist/econova-*.zip dist/econova-*.sha256 \
               --title "Econova $TAG" --generate-notes
           fi
