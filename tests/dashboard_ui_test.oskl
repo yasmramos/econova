@@ -4,6 +4,20 @@ import econova.demo as demo;
 import econova.assets as assets;
 import econova.ledger as ledger;
 
+fn rectWithColorAt(commands: array, x: int, y: int, fill: int): any {
+  var best: any = nil;
+  for command in commands {
+    if (command.kind == "rect" && command.color == fill
+    && x >= command.x && x < command.x + command.w
+    && y >= command.y && y < command.y + command.h) {
+      if (best == nil || command.w * command.h < best.w * best.h) {
+        best = command;
+      }
+    }
+  }
+  return best;
+}
+
 let root = dashboard.buildDashboard(demo.book(), false, 0);
 ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
 let commands = ui.commands(root);
@@ -22,6 +36,23 @@ assertEq(text.contains("Clasificador de Cuentas"), true);
 assertEq(text.contains("Facturas"), true);
 assertEq(text.contains("Histórico"), true);
 assertEq(text.contains("Cuadra"), true);
+
+var dashboardX = 0;
+var dashboardY = 0;
+for command in commands {
+  if (command.kind == "text" && command.text == "Dashboard") {
+    dashboardX = command.x + command.w / 2;
+    dashboardY = command.y + command.h / 2;
+  }
+}
+assert(dashboardX > 0);
+assert(rectWithColorAt(commands, dashboardX, dashboardY, 0xFF2563EB) != nil);
+assert(ui.pointerMove(root, dashboardX, dashboardY));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(rectWithColorAt(ui.commands(root), dashboardX, dashboardY, 0xFF1D4ED8) != nil);
+assert(ui.pointerCancel(root));
+ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);
+assert(rectWithColorAt(ui.commands(root), dashboardX, dashboardY, 0xFF2563EB) != nil);
 
 var accountingX = 0;
 var accountingY = 0;
