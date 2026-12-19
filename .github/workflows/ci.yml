@@ -102,9 +102,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The Windows CRT opens the VM's stdout in text mode (CRLF) while the
+          # native runtime switches to binary (LF); compare the lines, not the
+          # line endings.
           oskel src/main.oskl demo > demo-vm.txt
           ./econova.exe demo > demo-native.txt
-          diff -u demo-vm.txt demo-native.txt
+          diff -u --strip-trailing-cr demo-vm.txt demo-native.txt
 
       - name: Upload native binary
         uses: actions/upload-artifact@v4
