@@ -15,6 +15,7 @@ concurrency:
 
 env:
   OSKEL_VERSION: v0.7.0
+  OSKEL_MODULE_ROOT: ${{ github.workspace }}/src
 
 jobs:
   test:
@@ -38,32 +39,47 @@ jobs:
           echo "$HOME/.oskel/bin" >> "$GITHUB_PATH"
 
       - name: Check formatting
-        run: oskel-fmt --check src/main.oskl src/econova/*.oskl tests/*.oskl
+        run: oskel-fmt --check src/econova/*.oskl tests/*.oskl
 
       - name: Compile
         run: oskelp check
 
       - name: Lint
-        run: oskelint --enable truthy-condition src/main.oskl src/econova/*.oskl tests/*.oskl
+        run: oskelint --enable truthy-condition src/econova/*.oskl tests/*.oskl
 
       - name: Test
         run: oskelp test
 
-      - name: Build native binary
-        run: oskel build src/main.oskl --mode hosted -o econova
+      - name: Install patchelf
+        run: sudo apt-get update && sudo apt-get install -y patchelf
 
-      - name: Verify VM/native demo parity
+      - name: Build native UI
+        run: oskel build src/econova/ui_main.oskl --mode hosted -o econova
+
+      - name: Verify VM/native display-list parity
         run: |
           set -euo pipefail
-          oskel src/main.oskl demo > demo-vm.txt
-          ./econova demo > demo-native.txt
-          diff -u demo-vm.txt demo-native.txt
+          oskel src/econova/ui_main.oskl --dump > dump-vm.json
+          ./econova --dump > dump-native.json
+          diff -u dump-vm.json dump-native.json
+
+      - name: Package artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist/lib
+          cp econova dist/
+          cp "$HOME/.oskel/lib/oskel/ui/libSDL3.so.0" dist/lib/
+          cp "$HOME/.oskel/lib/oskel/ui/libskia_shim.so" dist/lib/
+          patchelf --set-rpath '$ORIGIN/lib' dist/econova
+          cp README.md LICENSE dist/
+          dist/econova --dump > dump-packaged.json
+          diff -u dump-vm.json dump-packaged.json
 
       - name: Upload native binary
         uses: actions/upload-artifact@v4
         with:
           name: econova-linux-x86_64
-          path: econova
+          path: dist
           if-no-files-found: error
 
   windows:
@@ -92,26 +108,40 @@ jobs:
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Build native binary
+      - name: Build native UI
         shell: bash
         env:
           CC: cl
-        run: oskel build src/main.oskl --mode hosted -o econova.exe
+        run: oskel build src/econova/ui_main.oskl --mode hosted -o econova.exe
 
-      - name: Verify VM/native demo parity
+      - name: Verify VM/native display-list parity
         shell: bash
         run: |
           set -euo pipefail
           # The Windows CRT opens the VM's stdout in text mode (CRLF) while the
           # native runtime switches to binary (LF); compare the lines, not the
           # line endings.
-          oskel src/main.oskl demo > demo-vm.txt
-          ./econova.exe demo > demo-native.txt
-          diff -u --strip-trailing-cr demo-vm.txt demo-native.txt
+          oskel src/econova/ui_main.oskl --dump > dump-vm.json
+          ./econova.exe --dump > dump-native.json
+          diff -u --strip-trailing-cr dump-vm.json dump-native.json
+
+      - name: Package artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item econova.exe, SDL3.dll, skia_shim.dll, README.md, LICENSE dist/
+
+      - name: Verify packaged artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./dist/econova.exe --dump > dump-packaged.json
+          diff -u --strip-trailing-cr dump-vm.json dump-packaged.json
 
       - name: Upload native binary
         uses: actions/upload-artifact@v4
         with:
           name: econova-windows-x86_64
-          path: econova.exe
+          path: dist
           if-no-files-found: error

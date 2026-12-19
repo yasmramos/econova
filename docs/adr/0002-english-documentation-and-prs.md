@@ -1,6 +1,6 @@
 # 0002 — English documentation and pull requests
 
-- Status: Accepted
+- Status: Accepted (amended by [0003](0003-ui-only-product.md))
 - Date: 2026-12-11
 - Deciders: Econova maintainers
 - Amends: [0001](0001-english-code-spanish-ui.md)

@@ -1,5 +1,0 @@
-// Econova entry point.
-
-import econova.cli;
-
-exit(cli.run(args()));

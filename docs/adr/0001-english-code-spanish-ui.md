@@ -1,6 +1,6 @@
 # 0001 — English implementation, Spanish user interface
 
-- Status: Accepted (amended by [0002](0002-english-documentation-and-prs.md))
+- Status: Accepted (amended by [0002](0002-english-documentation-and-prs.md) and [0003](0003-ui-only-product.md))
 - Date: 2026-12-11
 - Deciders: Econova maintainers
 

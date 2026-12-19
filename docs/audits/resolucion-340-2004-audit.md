@@ -11,6 +11,10 @@
 > Resolution 340/2004 requires a dictamen issued by an authorized entity after
 > reviewing an executable version, the user/operations manuals and a test data
 > set. Econova cannot self-certify.
+>
+> **Update 2026-12-19:** the CLI was removed and the native dashboard is now the
+> only entry point (see `docs/adr/0003-ui-only-product.md`). References to the
+> CLI in this audit describe the audited baseline `ce17a0c`.
 
 ## 1. Executive summary
 

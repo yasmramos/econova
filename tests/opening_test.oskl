@@ -3,14 +3,10 @@ import econova.money as money;
 import econova.journal as journal;
 import econova.ledger as ledger;
 import econova.persistence as persistence;
-import econova.cli as cli;
 
 let path = "/tmp/econova-opening-test.json";
-let cliPath = "/tmp/econova-opening-cli.json";
-for file in [path, cliPath] {
-  if (dir.exists(file)) {
-    dir.remove(file);
-  }
+if (dir.exists(path)) {
+  dir.remove(path);
 }
 
 let book = ledger.newBook(ledger.defaultCompany("Apertura Test", "30-1", "$"));
@@ -69,19 +65,7 @@ journal.debitLine("1000", money.parse("1.00")),
 journal.creditLine("3000", money.parse("1.00")),
 ])).ok, false);
 
-assertEq(cli.run(["iniciar", "-d", cliPath]), 0);
-assertEq(cli.run(["apertura", "2026-01-01", "1000:100:", "3000::100", "-d", cliPath]), 0);
-assertEq(cli.run(["apertura", "-d", cliPath]), 0);
-assertEq(cli.run(["asiento", "2026-01-02", "Tarde", "1010:1:", "3000::1",
-"-d", cliPath]), 1);
-assertEq(cli.run(["apertura", "cerrar", "-d", cliPath]), 0);
-assertEq(cli.run(["apertura", "ver", "-d", cliPath]), 0);
-assertEq(cli.run(["asiento", "2026-01-02", "Venta", "1010:1:", "3000::1",
-"-d", cliPath]), 0);
-
-for file in [path, cliPath] {
-  if (dir.exists(file)) {
-    dir.remove(file);
-  }
+if (dir.exists(path)) {
+  dir.remove(path);
 }
 print("opening_test: ok");
