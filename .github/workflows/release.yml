@@ -10,6 +10,7 @@ permissions:
 
 env:
   OSKEL_VERSION: v0.7.0
+  OSKEL_MODULE_ROOT: ${{ github.workspace }}/src
 
 jobs:
   build:
