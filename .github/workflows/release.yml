@@ -68,15 +68,27 @@ jobs:
         if: runner.os == 'Linux'
         run: oskelp test
 
+      - name: Install patchelf
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y patchelf
+
       - name: Build and package (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          oskel build src/main.oskl --mode hosted -o econova
-          mkdir -p dist
-          cp econova dist/econova
+          oskel build src/econova/ui_main.oskl --mode hosted -o econova
+          oskel src/econova/ui_main.oskl --dump > dump-vm.json
+          ./econova --dump > dump-native.json
+          diff -u dump-vm.json dump-native.json
+          mkdir -p dist/lib
+          cp econova dist/
+          cp "$HOME/.oskel/lib/oskel/ui/libSDL3.so.0" dist/lib/
+          cp "$HOME/.oskel/lib/oskel/ui/libskia_shim.so" dist/lib/
+          patchelf --set-rpath '$ORIGIN/lib' dist/econova
           cp README.md LICENSE dist/
+          dist/econova --dump > dump-packaged.json
+          diff -u dump-vm.json dump-packaged.json
           archive="econova-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
           tar -C dist -czf "$archive" .
           sha256sum "$archive" > "$archive.sha256"
@@ -88,17 +100,16 @@ jobs:
           CC: cl
         run: |
           $ErrorActionPreference = 'Stop'
-          oskel build src/main.oskl --mode hosted -o econova.exe
+          oskel build src/econova/ui_main.oskl --mode hosted -o econova.exe
           if ($LASTEXITCODE -ne 0) { throw "oskel build failed with exit code $LASTEXITCODE" }
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item econova.exe dist/
-          Copy-Item README.md, LICENSE dist/
+          Copy-Item econova.exe, SDL3.dll, skia_shim.dll, README.md, LICENSE dist/
           $archive = "econova-$env:GITHUB_REF_NAME-windows-x86_64.zip"
           Compress-Archive -Path dist\* -DestinationPath $archive -Force
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
           [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $archive`n")
 
-      - name: Verify VM/native demo parity (Windows)
+      - name: Verify VM/native display-list parity (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
@@ -106,9 +117,17 @@ jobs:
           # The Windows CRT opens the VM's stdout in text mode (CRLF) while the
           # native runtime switches to binary (LF); compare the lines, not the
           # line endings.
-          oskel src/main.oskl demo > demo-vm.txt
-          ./econova.exe demo > demo-native.txt
-          diff -u --strip-trailing-cr demo-vm.txt demo-native.txt
+          oskel src/econova/ui_main.oskl --dump > dump-vm.json
+          ./econova.exe --dump > dump-native.json
+          diff -u --strip-trailing-cr dump-vm.json dump-native.json
+
+      - name: Verify packaged artifact (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./dist/econova.exe --dump > dump-packaged.json
+          diff -u --strip-trailing-cr dump-vm.json dump-packaged.json
 
       - name: Upload package
         uses: actions/upload-artifact@v4

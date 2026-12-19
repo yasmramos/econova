@@ -10,7 +10,7 @@ sales and purchase invoices with VAT, receipts and payments, year-end closing
 and the classic reports. Amounts are exact decimals with two places: a `double`
 is never used for money.
 
-The demo prints the Spanish user interface:
+The built-in demo book contains:
 
 ```text
 ECONOVA · SISTEMA CONTABLE
@@ -70,11 +70,12 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   page carries the entity, report title, period, print date and page number.
 - **Three-year historical file**: lists posted vouchers from the current and
   the two previous fiscal years, with their lines, status and totals.
-- **JSON persistence** with amounts as decimal text and **CSV** for the journal
-  (export and import).
-- **Spanish CLI**, stable exit codes and the money format `1.234,56`.
+- **JSON persistence** with amounts as decimal text. The `persistence` module
+  also provides CSV helpers for tools and tests.
+- **Spanish dashboard** with the money format `1.234,56`, a collapsible sidebar
+  and forms for accounts, vouchers and parties.
 - **Tests** for money, accounts, journal, ledger, periods, invoices, reports,
-  history, fixed assets, persistence, demo, CLI and the dashboard data/UI tree.
+  history, fixed assets, persistence, demo and the dashboard data/UI tree.
 
 ## Requirements
 
@@ -87,9 +88,14 @@ cd Oskel
 ```
 
 That leaves the executable at `Oskel/build/oskel`. You can also use an Oskel
-installation that already has `oskel` on `PATH`.
+installation that already has `oskel` on `PATH`. The desktop dashboard needs
+the SDL3/Skia runtime that ships with Oskel under `lib/oskel/ui`.
 
 ## Quick start
+
+Econova is a **native desktop dashboard**. The widget tree is pure `std.ui`;
+`std.ui.window` owns the SDL3 window, the Skia renderer and the event loop.
+There is no browser or WebAssembly step.
 
 From this repository:
 
@@ -98,40 +104,43 @@ export OSKEL=/path/to/Oskel/build/oskel
 export OSKEL_STDLIB=/path/to/Oskel/std
 export OSKEL_MODULE_ROOT="$PWD/src"
 
-# A complete demo book, without touching the disk:
-"$OSKEL" src/main.oskl demo
+# Opens the window with the complete demo book.
+"$OSKEL" src/econova/ui_main.oskl
 ```
 
-If `oskel` is installed with its standard library, this is enough:
+If `oskel` is installed with its standard library and the SDL3/Skia runtime:
 
 ```sh
-OSKEL_MODULE_ROOT=src oskel src/main.oskl demo
+OSKEL_MODULE_ROOT=src oskel src/econova/ui_main.oskl
 ```
 
 With `oskelp` (the Oskel project manager):
 
 ```sh
-oskelp run -- demo
+oskelp run
 oskelp test
 ```
 
 The `oskel.toml` file declares the package and the entry point
-`src/main.oskl`.
+`src/econova/ui_main.oskl`.
 
 ### Native build
 
-Econova can also be compiled to a native binary in *hosted* mode (it uses the
-system standard library for files and arguments):
+Econova can be compiled to a native binary in *hosted* mode. The UI needs the
+host C linker and the SDL3/Skia runtime:
 
 ```sh
-make native OSKEL=/path/to/Oskel/build/oskel
-./econova demo
-./econova iniciar --empresa "Mi PyME SRL"
+make ui-native OSKEL=/path/to/Oskel/build/oskel
+./econova
 ```
 
-The resulting binary is called `econova` and is ignored by git. VM output and
-native binary output can be compared with `diff`; for `demo` they are
-identical.
+On Windows the build writes `econova.exe` and copies `SDL3.dll` and
+`skia_shim.dll` beside it. On Linux the binary records the Oskel UI library
+directory; the release tarball bundles those libraries and sets an
+`$ORIGIN/lib` rpath.
+
+The VM and the native binary must print the same display list for `--dump`;
+CI checks that parity.
 
 ### Desktop dashboard
 
@@ -140,10 +149,10 @@ Econova includes a **native** desktop dashboard. The widget tree is pure
 event loop. There is no browser or WebAssembly step.
 
 ```sh
-make dashboard        # opens the window with the demo book
+make ui               # opens the window with the demo book
 make dashboard-check  # headless widget-tree check
 make dashboard-smoke  # native window, one frame, SDL dummy driver
-make dashboard-native # builds the econova-ui binary
+make ui-native        # builds the econova binary
 ```
 
 The window has a collapsible sidebar with this navigation:
@@ -201,8 +210,9 @@ The screenshots are rendered from the native widget tree by Oskel's headless
 renderer; the SDL3/Skia window paints the same tree. They are not browser or
 WebAssembly captures.
 
-The dashboard entry point is `src/econova/ui_main.oskl`. It accepts
-`--tab dashboard|comprobantes|clasificador|facturas|terceros|activos`,
+The dashboard entry point is `src/econova/ui_main.oskl`, the only entry
+point. It accepts
+`--tab dashboard|comprobantes|clasificador|facturas|terceros|historico|activos`,
 `--datos <path>` to load a saved book, `--frames <n>` to bound the loop and
 `--dump` to print the display list as JSON (useful for headless rendering and
 tests). With `--datos`, accounts and entries created from the forms are saved
@@ -211,161 +221,30 @@ back to that JSON file; the built-in demo book stays in memory.
 An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
 point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
 
+### Data and persistence
+
+The dashboard starts with a complete in-memory demo book. Use
+`--datos <path>` to load a saved JSON book; accounts and entries created from
+the forms are saved back to that file. Without `--datos`, the demo stays in
+memory and the disk is not touched.
+
+The JSON schema stores amounts as decimal text. The `persistence` module also
+provides CSV helpers for tools and tests.
+
 ### Shortcuts
 
 ```sh
-make demo            # demo book
-make test            # the thirteen suites through oskelp
-make check           # compile check for the CLI and the native dashboard
+make ui              # opens the window with the demo book
+make ui-dump         # prints the display list as JSON
+make ui-native       # builds the econova binary
+make test            # the eighteen suites through oskelp
+make check           # compile check for the UI
 make fmt             # oskel-fmt over src/ and tests/
 make lint            # oskelint with the truthy-condition rule
-make dashboard       # native dashboard window
 make dashboard-check # headless dashboard widget-tree check
-make dashboard-smoke # native window one-frame smoke test
+make dashboard-smoke # native window, one frame, SDL dummy driver
 make ci              # format check, compile, lint and tests
 ```
-
-## First steps
-
-```sh
-# Creates data/econova.json with the default chart of accounts.
-"$OSKEL" src/main.oskl iniciar \
-  --empresa "Mi PyME SRL" --id-fiscal "30-12345678-9"
-
-# A customer and a supplier.
-"$OSKEL" src/main.oskl tercero agregar CLI001 "Andes SRL" cliente "30-70111222-3"
-"$OSKEL" src/main.oskl tercero agregar PROV001 "Insumos del Sur" proveedor "30-70999888-1"
-
-# Opening trial balance: capture it first and close it before operations.
-"$OSKEL" src/main.oskl apertura 2026-01-01 \
-  1000:50000: 1010:120000: 1300:30000: 3000::200000
-"$OSKEL" src/main.oskl apertura cerrar
-
-# A sales invoice: number is optional; when omitted, the next
-# consecutive number is assigned. Lines are description|account|quantity|price|vat.
-"$OSKEL" src/main.oskl factura venta CLI001 2026-01-05 \
-  "Consultoría|4100|1|25000|21"
-
-# Full collection to the bank.
-"$OSKEL" src/main.oskl factura cobrar V-0001-2026 1010 2026-01-10
-
-# A manual entry: account:debit:credit[:party[:document]].
-"$OSKEL" src/main.oskl asiento 2026-01-31 "Sueldos de enero" \
-  5100:8000: 2200::8000
-
-# Capture a draft, then post it to the ledger.
-"$OSKEL" src/main.oskl asiento borrador 2026-01-31 "Provisión" \
-  5100:1000: 2200::1000
-"$OSKEL" src/main.oskl asiento postear <id>
-
-# Fiscal-year reports.
-"$OSKEL" src/main.oskl balance --ejercicio 2026
-"$OSKEL" src/main.oskl resultados --ejercicio 2026
-"$OSKEL" src/main.oskl situacion --ejercicio 2026
-"$OSKEL" src/main.oskl iva --ejercicio 2026
-```
-
-The book is stored in `data/econova.json` by default. Use `--datos <path>` to
-work with another file.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `demo` | Prints a complete demo book (does not use the disk). |
-| `iniciar` | Creates the book with the default chart of accounts. |
-| `resumen` | Main indicators. This is the default command. |
-| `plan` | Lists the chart of accounts. |
-| `cuenta listar` | Lists the accounts. |
-| `cuenta agregar <code> <name> <type>` | Adds an account (`activo`, `pasivo`, `patrimonio`, `ingreso`, `gasto`). |
-| `cuenta ver <code>` | General ledger for one account. |
-| `tercero listar` | Lists customers and suppliers with their balance. |
-| `tercero agregar <id> <name> <type> [tax-id] [account]` | Adds a third party. |
-| `tercero ver <id>` | Account current for one third party. |
-| `asiento <date> 'description' <line> ...` | Records a manual entry directly in the ledger. |
-| `asiento borrador <date> 'description' <line> ...` | Captures a draft without posting it. |
-| `asiento postear <id>` | Posts a draft and assigns its consecutive number. |
-| `asiento eliminar <id>` | Deletes a draft that has not been posted. |
-| `asiento ver <id>` | Voucher for one journal entry. |
-| `asiento anular <id> [date]` | Voids a posted entry with a reversing entry. |
-| `apertura` | Shows the opening-balance status. |
-| `apertura <date> <line> ...` | Captures the opening trial balance before operations. |
-| `apertura cerrar` | Closes a balanced opening so operations can start. |
-| `apertura ver` | Shows the opening voucher. |
-| `factura venta [number] <party> <date> <line> ...` | Sales invoice; omitting the number assigns the next consecutive one. |
-| `factura compra [number] <party> <date> <line> ...` | Purchase invoice; omitting the number assigns the next consecutive one. |
-| `factura listar [venta\|compra]` | Lists invoices. |
-| `factura ver <id>` | Invoice detail. |
-| `factura cobrar <id> <account> [date] [amount]` | Collects a sales invoice. |
-| `factura pagar <id> <account> [date] [amount]` | Pays a purchase invoice. |
-| `factura anular <id> [date]` | Voids an invoice without payments. |
-| `activo agregar <code> <name> <date> <cost> <months> <asset> <accumulated> <expense>` | Registers a fixed asset. |
-| `activo listar` | Lists fixed assets and their net book value. |
-| `activo ver <code>` | Shows the depreciation schedule for one asset. |
-| `activo depreciar <code> <year> <month>` | Posts one monthly depreciation. |
-| `activo depreciar-periodo <year> <month>` | Posts the depreciation of every eligible asset. |
-| `activos` | Fixed-asset and depreciation report. |
-| `diario` | Journal. |
-| `mayor <account>` | General ledger for one account. |
-| `balance` | Trial balance (totals and balances). |
-| `resultados` | Income statement. |
-| `situacion` | Statement of financial position. |
-| `iva` | VAT summary and detail. |
-| `terceros` | Third-party subsidiary ledger. |
-| `cuenta-corriente <id>` | Movements for one third party. |
-| `comprobante <id>` | Journal entry detail. |
-| `cerrar-mes <year> <month>` | Closes a month and locks it for new entries. |
-| `periodos` | Lists open and closed accounting periods. |
-| `historico [year]` | Historical file for the last three fiscal years. |
-| `cerrar <year> [date]` | Closes the fiscal year. |
-| `exportar <file.csv>` | Exports the journal to CSV. |
-| `importar <file.csv>` | Imports journal entries from CSV. |
-| `version` | Shows the version. |
-| `ayuda` | Shows the help. |
-
-### Global options
-
-| Option | Description |
-| --- | --- |
-| `-d, --datos <path>` | JSON book (default `data/econova.json`). |
-| `--desde <YYYY-MM-DD>` | Report start date. |
-| `--hasta <YYYY-MM-DD>` | Report end date. |
-| `--ejercicio <year>` | Shortcut: `01-01` to `12-31` of the year. |
-| `--color` | Colors report headings. |
-| `-v, --verbose` | Shows the loaded book. |
-| `--empresa <name>` | Company name for `iniciar`. |
-| `--id-fiscal <text>` | Tax identification for `iniciar`. |
-| `--moneda <symbol>` | Currency symbol (default `$`). |
-| `--forzar` | Overwrites the existing book in `iniciar`. |
-| `--ref <text>` | Reference for a manual journal entry. |
-| `--vencimiento <date>` | Invoice due date (default, 30 days). |
-| `--agrupadora` | Creates a grouping (non-postable) account. |
-| `--notas <text>` | Invoice notes. |
-| `--residual <amount>` | Residual value for a fixed asset. |
-
-### Input formats
-
-**Journal line**: `account:debit:credit[:party[:document]]`. One side is
-positive; the other is left empty:
-
-```text
-1010:25000:           # 25,000 debit to Bank
-3000::25000           # 25,000 credit to Share capital
-1100:1210::CLI001:V-1 # with party and document
-```
-
-**Invoice line**: `description|account|quantity|price[|vat]`. The default rate
-is `21`. The `|` separator avoids problems with spaces and commas in the
-description:
-
-```text
-Consultoría|4100|1|25000|21
-Mercaderías|1300|12|350.50|21
-Servicio exento|4100|1|1000|0
-```
-
-**Amounts**: comma or dot decimal separators and thousands separators are
-accepted: `1.234,56`, `1234.56`, `1234,56`, `$ 1.234,56`.
 
 ## Accounting rules
 
@@ -447,7 +326,6 @@ econova/
 ├── .github/workflows/          CI and release publishing
 ├── docs/adr/                   architecture decision records
 ├── src/
-│   ├── main.oskl               entry point
 │   └── econova/
 │       ├── money.oskl          exact decimals and money formatting
 │       ├── accounts.oskl       types, sides and chart of accounts
@@ -460,7 +338,8 @@ econova/
 │       ├── history.oskl        three-year historical file
 │       ├── persistence.oskl    JSON and CSV
 │       ├── demo.oskl           demo book
-│       └── cli.oskl            command-line interface
+│       ├── dashboard_view.oskl native widget tree and dashboard actions
+│       └── ui_main.oskl        native dashboard entry point
 └── tests/                      test suites
 ```
 
@@ -470,8 +349,9 @@ Code, internal names, comments and tests are in English; the user interface
 stays in Spanish. Repository documentation, commit messages and pull requests
 are also in English. The full policy and development commands are in
 [`AGENTS.md`](AGENTS.md), and the decisions are documented in
-[`docs/adr/0001-english-code-spanish-ui.md`](docs/adr/0001-english-code-spanish-ui.md)
-and [`docs/adr/0002-english-documentation-and-prs.md`](docs/adr/0002-english-documentation-and-prs.md).
+[`docs/adr/0001-english-code-spanish-ui.md`](docs/adr/0001-english-code-spanish-ui.md),
+[`docs/adr/0002-english-documentation-and-prs.md`](docs/adr/0002-english-documentation-and-prs.md)
+and [`docs/adr/0003-ui-only-product.md`](docs/adr/0003-ui-only-product.md).
 
 ## Tests
 
@@ -497,13 +377,15 @@ OSKEL_MODULE_ROOT=src OSKEL_STDLIB=/path/to/Oskel/std \
 
 - **CI** (`.github/workflows/ci.yml`): on every push to `main` and every pull
   request it runs formatting, compilation, lint, `oskelp test`, the Linux native
-  build and a byte-for-byte comparison of `demo` between the VM and the binary.
-  A second job builds the Windows x86-64 binary and runs the same parity check.
+  UI build and a byte-for-byte comparison of the `--dump` display list between
+  the VM and the binary. A second job builds the Windows x86-64 UI and runs the
+  same parity check.
 - **Release** (`.github/workflows/release.yml`): when a `v*` tag is published it
-  repeats the tests, builds the Linux x86-64 and Windows x86-64 binaries,
-  creates a tar.gz/zip with a checksum for each and creates the GitHub release.
-  The assets are `econova-<tag>-linux-x86_64.tar.gz` and
-  `econova-<tag>-windows-x86_64.zip`, each with a `.sha256` file.
+  repeats the tests, builds the Linux x86-64 and Windows x86-64 UI binaries,
+  bundles the SDL3/Skia runtime, creates a tar.gz/zip with a checksum for each
+  and creates the GitHub release. The assets are
+  `econova-<tag>-linux-x86_64.tar.gz` and `econova-<tag>-windows-x86_64.zip`,
+  each with a `.sha256` file.
 
 To publish a version:
 
@@ -531,8 +413,8 @@ The internal JSON keys and values are in English (`asset`, `debit`, `sale`,
 `venta`, `pagada`).
 
 Amounts are stored as text (`"30250.00"`) so loading cannot change a cent. To
-back up, copy the JSON file. To exchange the journal with another tool, use
-`exportar`/`importar` CSV.
+back up, copy the JSON file. The `persistence` module also exposes CSV helpers
+(`exportCsv`, `saveCsv`, `importCsv`, `loadCsv`) for tools and tests.
 
 ## Scope and next steps
 
@@ -542,11 +424,12 @@ perpetual inventory, user permissions, a database or a web/multi-user GUI. The
 architecture is split into modules so they can be added without touching the
 core:
 
-- `money.oskl` and `journal.oskl` know nothing about invoices or the CLI.
+- `money.oskl` and `journal.oskl` know nothing about invoices or the dashboard.
 - `ledger.oskl` only knows accounts, third parties and journal entries.
 - `invoices.oskl` and `assets.oskl` compose entries and print nothing.
 - `reports.oskl` only reads the book.
-- `cli.oskl` is the only layer that touches files and standard output.
+- `dashboard_view.oskl` builds the widget tree and handles form actions;
+  `ui_main.oskl` is the only entry point and the only layer that opens a window.
 
 ## License
 

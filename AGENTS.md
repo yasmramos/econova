@@ -2,8 +2,8 @@
 
 Econova is a double-entry accounting system written in Oskel. It keeps an
 exact-decimal ledger, chart of accounts, third parties, VAT invoices and
-payments, fixed assets and depreciation, period closing, text reports and
-JSON/CSV persistence.
+payments, fixed assets and depreciation, period closing, reports and JSON/CSV
+persistence, exposed through a native SDL3/Skia dashboard.
 
 ## Language policy
 
@@ -16,12 +16,12 @@ user interface language:
   ADRs.
 - Commit messages, pull request titles, pull request descriptions and review
   comments are in **English**.
-- The user-facing interface stays in **Spanish**: CLI command and option names,
-  help text, report titles, status labels, error messages and the money format
+- The user-facing interface stays in **Spanish**: dashboard labels and option
+  names, report titles, status labels, error messages and the money format
   `1.234,56`.
 - Do not translate Spanish UI strings unless the product language changes.
-- README code blocks may quote Spanish CLI commands and Spanish output because
-  they show the actual interface.
+- README code blocks may quote Spanish dashboard output because they show the
+  actual interface.
 - Internal values are English (`asset`, `debit`, `sale`, `paid`, `opening`).
   Render them in Spanish through the existing mapping functions:
   `accounts.typeName`, `accounts.sideName`, `invoices.typeName`,
@@ -32,13 +32,13 @@ user interface language:
   because they are domain content, not code.
 
 The rationale and consequences are recorded in
-`docs/adr/0001-english-code-spanish-ui.md` and
-`docs/adr/0002-english-documentation-and-prs.md`.
+`docs/adr/0001-english-code-spanish-ui.md`,
+`docs/adr/0002-english-documentation-and-prs.md` and
+`docs/adr/0003-ui-only-product.md`.
 
 ## Layout
 
 ```text
-src/main.oskl                 entry point
 src/econova/money.oskl        exact BigDecimal money and Spanish formatting
 src/econova/accounts.oskl     account types, sides, chart of accounts
 src/econova/parties.oskl      customers, suppliers and control accounts
@@ -47,10 +47,10 @@ src/econova/ledger.oskl       balances, reports data, closing, book container
 src/econova/invoices.oskl     sales/purchase invoices, VAT, payments, reversals
 src/econova/assets.oskl       fixed assets, straight-line depreciation and schedules
 src/econova/reports.oskl      Spanish text reports
+src/econova/history.oskl      three-year historical file
 src/econova/persistence.oskl  JSON and CSV persistence
 src/econova/demo.oskl         reproducible demo ledger
-src/econova/cli.oskl          Spanish command-line interface
-src/econova/dashboard_view.oskl  native dashboard widget tree
+src/econova/dashboard_view.oskl  native dashboard widget tree and actions
 src/econova/ui_main.oskl      native SDL3/Skia dashboard entry point
 tests/*_test.oskl             standalone test suites
 docs/adr/                     architecture decision records
@@ -67,39 +67,43 @@ oskelp test
 
 `oskelp` and `oskelc` must be on `PATH`. If you use an unpacked Oskel release,
 add its `bin` directory to `PATH`; if you use a local build, also set
-`OSKEL_STDLIB` or point `PATH` at the build directory. CI uses Oskel v0.7.0
-from the official release.
+`OSKEL_STDLIB` or point `PATH` at the build directory, and set
+`OSKEL_UI_LIBDIR` to the directory that contains the SDL3/Skia runtime. CI uses
+Oskel v0.7.0 from the official release.
 
 Other useful commands:
 
 ```sh
 export OSKEL=/path/to/Oskel/build/oskel
 export OSKEL_STDLIB=/path/to/Oskel/std
-"$OSKEL" -c src/main.oskl
-"$OSKEL" src/main.oskl demo
-"$OSKEL" build src/main.oskl --mode hosted -o econova
-./econova demo
+"$OSKEL" -c src/econova/ui_main.oskl
 "$OSKEL" src/econova/ui_main.oskl          # native dashboard window
+"$OSKEL" src/econova/ui_main.oskl --dump   # headless display list
+"$OSKEL" build src/econova/ui_main.oskl --mode hosted -o econova
+./econova
 SDL_VIDEODRIVER=dummy "$OSKEL" src/econova/ui_main.oskl --frames 1
 ```
 
 Formatting and linting use the Oskel tools when available:
 
 ```sh
-oskel-fmt src/main.oskl src/econova/*.oskl tests/*.oskl
-oskelint --enable truthy-condition src/main.oskl src/econova/*.oskl tests/*.oskl
+oskel-fmt src/econova/*.oskl tests/*.oskl
+oskelint --enable truthy-condition src/econova/*.oskl tests/*.oskl
 ```
 
-The VM and the hosted native binary must produce byte-identical `demo` output.
+The VM and the hosted native binary must produce byte-identical `--dump`
+display lists.
 
 ## CI/CD
 
 - `.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
-  format check, compile, lint, `oskelp test`, Linux native build and VM/native
-  demo parity, plus a Windows native build with the same parity check.
+  format check, compile, lint, `oskelp test`, Linux native UI build and
+  VM/native `--dump` parity, plus a Windows native UI build with the same
+  parity check.
 - `.github/workflows/release.yml` runs on tags matching `v*`: it repeats the
-  Linux tests, builds the Linux x86-64 and Windows x86-64 binaries, packages
-  each with a checksum and publishes a GitHub release.
+  Linux tests, builds the Linux x86-64 and Windows x86-64 UI binaries, bundles
+  the SDL3/Skia runtime, packages each with a checksum and publishes a GitHub
+  release.
 
 Do not add a separate test runner script; `oskelp test` is the supported entry
 point.
@@ -118,15 +122,16 @@ point.
 - Avoid parameter names that shadow Oskel builtins (`type`, `round`, `args`);
   use names such as `accountType`, `invoiceType` or `roundTo`.
 - Keep module boundaries: `money` and `journal` know nothing about invoices,
-  assets or the CLI; `ledger` only knows accounts, parties and entries;
-  `invoices` and `assets` compose entries; `reports` only reads the book; `cli`
-  is the only layer that touches files and standard output.
+  assets or the dashboard; `ledger` only knows accounts, parties and entries;
+  `invoices` and `assets` compose entries; `reports` only reads the book;
+  `dashboard_view` builds the widget tree; `ui_main` is the only entry point
+  and the only layer that opens a window.
 
 ## Change workflow
 
 1. Read the relevant module and its test suite before editing.
-2. Preserve the Spanish UI and CLI contract; update tests for internal changes.
-3. Run `oskelp test`, lint and the native demo parity check.
+2. Preserve the Spanish UI contract; update tests for internal changes.
+3. Run `oskelp test`, lint and the native `--dump` parity check.
 4. Update `README.md` and the relevant ADR when behavior or architecture
    changes.
 5. Commit with a conventional message in English and update the open pull

@@ -10,5 +10,11 @@ build/
 dist/
 demo-vm.txt
 demo-native.txt
+dump-vm.json
+dump-native.json
+dump-packaged.json
 econova-*.tar.gz
+econova-*.zip
 econova-*.sha256
+SDL3.dll
+skia_shim.dll
