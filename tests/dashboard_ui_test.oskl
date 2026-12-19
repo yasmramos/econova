@@ -284,4 +284,68 @@ assertEq(assetViewText.contains("AF-001"), true);
 assertEq(assetViewText.contains("Equipo de cómputo"), true);
 assertEq(assetViewText.contains("1.200,00"), true);
 
+let responsiveRoot = dashboard.buildDashboard(demo.book(), false, 0);
+ui.layout(responsiveRoot, 700, 600);
+let narrow = ui.commands(responsiveRoot);
+let narrowSidebar = rectWithColorAt(narrow, 1, 1, 0xFF0F172A);
+assert(narrowSidebar != nil);
+assertEq(narrowSidebar.x, 0);
+assertEq(narrowSidebar.y, 0);
+assertEq(narrowSidebar.w, 252);
+assertEq(narrowSidebar.h, 600);
+assertEq(narrowSidebar.radius, 0);
+
+var narrowTitleY = -1;
+var narrowBadgeY = -1;
+var disponibleY = -1;
+var cobrarY = -1;
+var pagarY = -1;
+for command in narrow {
+  if (command.kind == "text" && command.text == "Panel contable") {
+    narrowTitleY = command.y;
+  }
+  if (command.kind == "text" && command.text == "Ejercicio 2026") {
+    narrowBadgeY = command.y;
+  }
+  if (command.kind == "text" && command.text == "Disponible") {
+    disponibleY = command.y;
+  }
+  if (command.kind == "text" && command.text == "Por cobrar") {
+    cobrarY = command.y;
+  }
+  if (command.kind == "text" && command.text == "Por pagar") {
+    pagarY = command.y;
+  }
+}
+assert(narrowTitleY >= 0);
+assert(narrowBadgeY > narrowTitleY + 30);
+assertEq(disponibleY, cobrarY);
+assert(pagarY > disponibleY + 50);
+
+ui.layout(responsiveRoot, dashboard.WIDTH, dashboard.HEIGHT);
+let wide = ui.commands(responsiveRoot);
+let wideSidebar = rectWithColorAt(wide, 1, 1, 0xFF0F172A);
+assert(wideSidebar != nil);
+assertEq(wideSidebar.w, 252);
+assertEq(wideSidebar.h, dashboard.HEIGHT);
+assertEq(wideSidebar.radius, 0);
+
+var responsiveCollapseX = 0;
+var responsiveCollapseY = 0;
+for command in wide {
+  if (command.kind == "text" && command.text == "«") {
+    responsiveCollapseX = command.x + command.w / 2;
+    responsiveCollapseY = command.y + command.h / 2;
+  }
+}
+assert(responsiveCollapseX > 0);
+assert(ui.click(responsiveRoot, responsiveCollapseX, responsiveCollapseY));
+ui.layout(responsiveRoot, 700, 500);
+let collapsedWide = ui.commands(responsiveRoot);
+let collapsedSidebar = rectWithColorAt(collapsedWide, 1, 1, 0xFF0F172A);
+assert(collapsedSidebar != nil);
+assertEq(collapsedSidebar.w, 76);
+assertEq(collapsedSidebar.h, 500);
+assertEq(collapsedSidebar.radius, 0);
+
 print("dashboard_ui_test: ok");
