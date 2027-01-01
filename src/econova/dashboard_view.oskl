@@ -15,6 +15,7 @@ import econova.ledger as ledger;
 import econova.money as money;
 import econova.parties as parties;
 import econova.persistence as persistence;
+import econova.store as store;
 
 const WIDTH = 1180;
 const HEIGHT = 860;
@@ -103,6 +104,7 @@ var toastStack: any = nil;
 var rootWindow: any = nil;
 var chartEnabled = true;
 var dataPath = "";
+var dbPath = "";
 var selectedTab = 0;
 var sidebarCollapsed = false;
 var accountingOpen = true;
@@ -648,8 +650,14 @@ fn setDataPath(path: string): void {
   dataPath = path;
 }
 
+fn setDbPath(path: string): void {
+  dbPath = path;
+}
+
 fn persistMutation(): void {
-  if (len(dataPath) > 0) {
+  if (len(dbPath) > 0) {
+    store.save(book, dbPath);
+  } else if (len(dataPath) > 0) {
     persistence.save(book, dataPath);
   }
 }

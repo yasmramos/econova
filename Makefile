@@ -23,7 +23,7 @@ ui-dump:
 	$(OSKEL) src/econova/ui_main.oskl --dump
 
 ui-native:
-	$(OSKEL) build src/econova/ui_main.oskl --mode hosted -o econova
+	$(OSKEL) build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova
 
 native: ui-native
 

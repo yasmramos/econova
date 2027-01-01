@@ -26,11 +26,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install system dependencies
-        # The Oskel 0.8.0 toolchain links libpq for std.database; patchelf sets
-        # the bundled runtime rpath.
+        # The Oskel 0.8.0 toolchain links libpq for std.database and libsqlite3
+        # for the SQLite store; patchelf sets the bundled runtime rpath.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpq5 patchelf
+          sudo apt-get install -y libpq5 libsqlite3-0 patchelf
 
       - name: Install Oskel ${{ env.OSKEL_VERSION }}
         shell: bash
@@ -58,7 +58,7 @@ jobs:
         run: oskelp test
 
       - name: Build native UI
-        run: oskel build src/econova/ui_main.oskl --mode hosted -o econova
+        run: oskel build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova
 
       - name: Verify VM/native display-list parity
         run: |
@@ -75,6 +75,7 @@ jobs:
           cp "$HOME/.oskel/lib/oskel/ui/libSDL3.so.0" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/libskia_shim.so" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/liboskel_webview.so" dist/lib/
+          cp "$(ldd econova | awk '/libsqlite3/ {print $3}')" dist/lib/
           patchelf --set-rpath '$ORIGIN/lib' dist/econova
           cp README.md LICENSE dist/
           dist/econova --dump > dump-packaged.json
@@ -117,7 +118,7 @@ jobs:
         shell: bash
         env:
           CC: cl
-        run: oskel build src/econova/ui_main.oskl --mode hosted -o econova.exe
+        run: oskel build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova.exe
 
       - name: Verify VM/native display-list parity
         shell: bash
@@ -136,6 +137,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item econova.exe, SDL3.dll, skia_shim.dll, oskel_webview.dll, README.md, LICENSE dist/
+          # The SQLite driver is a host library; ship the DLL next to the exe.
+          Get-ChildItem -Path (Join-Path $env:USERPROFILE '.oskel') -Filter sqlite3.dll -Recurse |
+            Select-Object -First 1 |
+            ForEach-Object { Copy-Item $_.FullName dist/ }
 
       - name: Verify packaged artifact
         shell: bash

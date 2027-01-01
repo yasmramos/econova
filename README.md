@@ -71,8 +71,8 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
   page carries the entity, report title, period, print date and page number.
 - **Three-year historical file**: lists posted vouchers from the current and
   the two previous fiscal years, with their lines, status and totals.
-- **JSON persistence** with amounts as decimal text. The `persistence` module
-  also provides CSV helpers for tools and tests.
+- **SQLite persistence** through `std.database.sqlite`, with amounts stored as
+  decimal text and JSON/CSV kept as import, export and test formats.
 - **Spanish dashboard** with the money format `1.234,56`, a collapsible sidebar
   and forms for accounts, vouchers and parties.
 - **Tests** for money, accounts, journal, ledger, periods, invoices, reports,
@@ -236,10 +236,11 @@ WebAssembly captures.
 The dashboard entry point is `src/econova/ui_main.oskl`, the only entry
 point. It accepts
 `--tab dashboard|comprobantes|clasificador|facturas|terceros|historico|activos`,
-`--datos <path>` to load a saved book, `--frames <n>` to bound the loop and
-`--dump` to print the display list as JSON (useful for headless rendering and
-tests). With `--datos`, accounts and entries created from the forms are saved
-back to that JSON file; the built-in demo book stays in memory.
+`--db <path>` to open a SQLite book (created from the demo when the file is
+new), `--datos <path>` to open a JSON book, `--frames <n>` to bound the loop
+and `--dump` to print the display list as JSON (useful for headless rendering
+and tests). Accounts and entries created from the forms are saved back to the
+open database; without `--db` or `--datos`, the demo stays in memory.
 
 An installed Oskel SDK ships the SDL3, Skia and WebView runtime. A source
 checkout can point at the same files with
@@ -248,12 +249,31 @@ checkout can point at the same files with
 ### Data and persistence
 
 The dashboard starts with a complete in-memory demo book. Use
-`--datos <path>` to load a saved JSON book; accounts and entries created from
-the forms are saved back to that file. Without `--datos`, the demo stays in
-memory and the disk is not touched.
+`--db <path>` to open a SQLite book; every mutation the forms perform is
+written back to that file in one transaction. `--datos <path>` opens a JSON
+book instead. Without either flag, the demo stays in memory and the disk is not
+touched.
 
-The JSON schema stores amounts as decimal text. The `persistence` module also
-provides CSV helpers for tools and tests.
+The `store` module owns the SQLite schema and the JSON bridge:
+
+```sh
+./econova --db ~/econova.db      # open or create the database
+
+cat > /tmp/migrate.oskl <<'OSKL'
+import econova.store as store;
+
+fn main(): void {
+  print(str(store.importJson("data/libro.json", "data/econova.db")) + " asientos");
+}
+OSKL
+OSKEL_MODULE_ROOT=$PWD/src oskel /tmp/migrate.oskl
+```
+
+`store.importJson(jsonPath, dbPath)` copies an existing JSON book into a fresh
+database and `store.exportJson(dbPath, jsonPath)` writes the database back to
+JSON, so a book can move between the two formats without loss. The `persistence`
+module keeps the JSON document, the CSV helpers (`exportCsv`, `saveCsv`,
+`importCsv`, `loadCsv`) and the entity parsers both backends share.
 
 ### Shortcuts
 
@@ -261,7 +281,7 @@ provides CSV helpers for tools and tests.
 make ui              # opens the window with the demo book
 make ui-dump         # prints the display list as JSON
 make ui-native       # builds the econova binary
-make test            # the eighteen suites through oskelp
+make test            # the twenty suites through oskelp
 make check           # compile check for the UI
 make fmt             # oskel-fmt over src/ and tests/, in place
 make lint            # oskelint with the truthy-condition rule
@@ -346,7 +366,7 @@ The audit is a technical assessment, not an official certification; Resolution
 econova/
 ├── AGENTS.md                   instructions for agents and contributors
 ├── oskel.toml                  package manifest
-├── data/                       default JSON book (not versioned)
+├── data/                       default SQLite book (not versioned)
 ├── .github/workflows/          CI and release publishing
 ├── docs/adr/                   architecture decision records
 ├── src/
@@ -360,7 +380,8 @@ econova/
 │       ├── assets.oskl         fixed assets and straight-line depreciation
 │       ├── reports.oskl        text reports
 │       ├── history.oskl        three-year historical file
-│       ├── persistence.oskl    JSON and CSV
+│       ├── persistence.oskl    JSON document and CSV
+│       ├── store.oskl          SQLite schema, load/save and JSON bridge
 │       ├── demo.oskl           demo book
 │       ├── dashboard_view.oskl native widget tree and dashboard actions
 │       └── ui_main.oskl        native dashboard entry point
@@ -420,7 +441,34 @@ git push origin v1.0.0
 
 ## Persistence and backup
 
-The whole book lives in one readable JSON file:
+The book is one SQLite file. Amounts are stored as decimal text, so SQLite
+never sees a `REAL` and loading cannot change a cent:
+
+```text
+company(id, name, tax_id, currency)
+accounts(code, seq, name, type, side, postable)
+parties(id, seq, name, type, tax_id, account, email, phone)
+entries(id, seq, date, description, reference, type, voided, voided_by, posted, number)
+entry_lines(entry_id, line_no, account, debit, credit, party, document)
+invoices(id, seq, type, number, date, due_date, party, subtotal, tax, total, status, entry, voided, voided_by, voided_date, notes)
+invoice_lines(invoice_id, line_no, description, account, count, price, rate, amount, tax)
+invoice_payments(invoice_id, payment_no, date, amount, account, entry)
+assets(code, seq, name, date, cost, residual, life_months, asset_account, accumulated_account, expense_account, status)
+asset_depreciations(asset_code, period, date, amount, entry)
+periods(month, status)
+closings(year, seq, date, entry, result)
+meta(key, value)                  -- book version, opening entry, opening closed
+```
+
+`seq` keeps the document order of each list, so a book saved and reloaded is
+byte-identical to the JSON it came from. The schema version lives in
+`PRAGMA user_version` and `store.open` applies the `CREATE TABLE IF NOT EXISTS`
+statements on every connection.
+
+To back up, copy the `.db` file (with its `-wal` and `-shm` siblings while the
+dashboard is open, or after closing it). `store.exportJson` writes a portable
+JSON copy. The JSON document is still the interchange format and the fixture
+format for tests:
 
 ```json
 {
@@ -432,13 +480,13 @@ The whole book lives in one readable JSON file:
 }
 ```
 
-The internal JSON keys and values are in English (`asset`, `debit`, `sale`,
-`paid`). The interface still shows Spanish labels (`Activo`, `deudora`,
+The internal keys and values are in English (`asset`, `debit`, `sale`, `paid`)
+in both formats. The interface still shows Spanish labels (`Activo`, `deudora`,
 `venta`, `pagada`).
 
-Amounts are stored as text (`"30250.00"`) so loading cannot change a cent. To
-back up, copy the JSON file. The `persistence` module also exposes CSV helpers
-(`exportCsv`, `saveCsv`, `importCsv`, `loadCsv`) for tools and tests.
+Amounts are stored as text (`"30250.00"`) so loading cannot change a cent. The
+`persistence` module exposes CSV helpers (`exportCsv`, `saveCsv`, `importCsv`,
+`loadCsv`) for tools and tests.
 
 ## Scope and next steps
 

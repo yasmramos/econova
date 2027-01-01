@@ -82,7 +82,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          oskel build src/econova/ui_main.oskl --mode hosted -o econova
+          oskel build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova
           oskel src/econova/ui_main.oskl --dump > dump-vm.json
           ./econova --dump > dump-native.json
           diff -u dump-vm.json dump-native.json
@@ -91,6 +91,7 @@ jobs:
           cp "$HOME/.oskel/lib/oskel/ui/libSDL3.so.0" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/libskia_shim.so" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/liboskel_webview.so" dist/lib/
+          cp "$(ldd econova | awk '/libsqlite3/ {print $3}')" dist/lib/
           patchelf --set-rpath '$ORIGIN/lib' dist/econova
           cp README.md LICENSE dist/
           dist/econova --dump > dump-packaged.json
@@ -106,10 +107,14 @@ jobs:
           CC: cl
         run: |
           $ErrorActionPreference = 'Stop'
-          oskel build src/econova/ui_main.oskl --mode hosted -o econova.exe
+          oskel build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova.exe
           if ($LASTEXITCODE -ne 0) { throw "oskel build failed with exit code $LASTEXITCODE" }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item econova.exe, SDL3.dll, skia_shim.dll, oskel_webview.dll, README.md, LICENSE dist/
+          # The SQLite driver is a host library; ship the DLL next to the exe.
+          Get-ChildItem -Path (Join-Path $env:USERPROFILE '.oskel') -Filter sqlite3.dll -Recurse |
+            Select-Object -First 1 |
+            ForEach-Object { Copy-Item $_.FullName dist/ }
           $archive = "econova-$env:GITHUB_REF_NAME-windows-x86_64.zip"
           Compress-Archive -Path dist\* -DestinationPath $archive -Force
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()

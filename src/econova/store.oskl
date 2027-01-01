@@ -1,0 +1,382 @@
+/**
+ * Econova: the SQLite store.
+ *
+ * The book is a document (`persistence.toJson`); this module is its relational
+ * encoding. `save` writes the document row by row inside one transaction and
+ * `load` rebuilds the same document from the rows, so both backends share the
+ * entity parsers in `persistence`, `journal`, `parties`, `invoices` and
+ * `assets` and can never drift apart.
+ *
+ * Amounts are decimal text, matching the JSON schema and the `BigDecimal`
+ * rule: SQLite never sees a `REAL`.
+ */
+
+import std.database as database;
+import std.database.sqlite as sqlite;
+import std.fs as fs;
+import std.fs.dir as dir;
+import std.path;
+import econova.persistence as persistence;
+
+let SCHEMA_VERSION = 1;
+
+let _ddl = [
+"CREATE TABLE IF NOT EXISTS company (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, tax_id TEXT NOT NULL, currency TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS accounts (code TEXT PRIMARY KEY, seq INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, side TEXT NOT NULL, postable INTEGER NOT NULL)",
+"CREATE TABLE IF NOT EXISTS parties (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, tax_id TEXT NOT NULL, account TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, date TEXT NOT NULL, description TEXT NOT NULL, reference TEXT NOT NULL, type TEXT NOT NULL, voided INTEGER NOT NULL, voided_by TEXT NOT NULL, posted INTEGER NOT NULL, number INTEGER NOT NULL)",
+"CREATE TABLE IF NOT EXISTS entry_lines (entry_id TEXT NOT NULL REFERENCES entries (id) ON DELETE CASCADE, line_no INTEGER NOT NULL, account TEXT NOT NULL, debit TEXT NOT NULL, credit TEXT NOT NULL, party TEXT NOT NULL, document TEXT NOT NULL, PRIMARY KEY (entry_id, line_no))",
+"CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, type TEXT NOT NULL, number TEXT NOT NULL, date TEXT NOT NULL, due_date TEXT NOT NULL, party TEXT NOT NULL, subtotal TEXT NOT NULL, tax TEXT NOT NULL, total TEXT NOT NULL, status TEXT NOT NULL, entry TEXT NOT NULL, voided INTEGER NOT NULL, voided_by TEXT NOT NULL, voided_date TEXT NOT NULL, notes TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS invoice_lines (invoice_id TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE, line_no INTEGER NOT NULL, description TEXT NOT NULL, account TEXT NOT NULL, count TEXT NOT NULL, price TEXT NOT NULL, rate TEXT NOT NULL, amount TEXT NOT NULL, tax TEXT NOT NULL, PRIMARY KEY (invoice_id, line_no))",
+"CREATE TABLE IF NOT EXISTS invoice_payments (invoice_id TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE, payment_no INTEGER NOT NULL, date TEXT NOT NULL, amount TEXT NOT NULL, account TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY (invoice_id, payment_no))",
+"CREATE TABLE IF NOT EXISTS assets (code TEXT PRIMARY KEY, seq INTEGER NOT NULL, name TEXT NOT NULL, date TEXT NOT NULL, cost TEXT NOT NULL, residual TEXT NOT NULL, life_months INTEGER NOT NULL, asset_account TEXT NOT NULL, accumulated_account TEXT NOT NULL, expense_account TEXT NOT NULL, status TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS asset_depreciations (asset_code TEXT NOT NULL REFERENCES assets (code) ON DELETE CASCADE, period TEXT NOT NULL, date TEXT NOT NULL, amount TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY (asset_code, period))",
+"CREATE TABLE IF NOT EXISTS periods (month TEXT PRIMARY KEY, status TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS closings (year INTEGER PRIMARY KEY, seq INTEGER NOT NULL, date TEXT NOT NULL, entry TEXT NOT NULL, result TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+];
+
+// Tables in delete order: children before parents, so the rewrite never trips
+// a foreign key.
+let _tables = ["entry_lines", "invoice_lines", "invoice_payments",
+"asset_depreciations", "entries", "invoices", "assets", "accounts", "parties",
+"periods", "closings", "company", "meta"];
+
+fn _text(value: any): string {
+  return value == nil ? "" : str(value);
+}
+
+fn _int(value: any): int {
+  return value == nil ? 0 : int(value);
+}
+
+fn _flag(value: any): int {
+  return value == true ? 1 : 0;
+}
+
+fn _ensureParent(filePath: string): void {
+  let parent = path.dirname(filePath);
+  if (parent == "" || parent == "." || parent == "/" || dir.exists(parent)) {
+    return;
+  }
+  _ensureParent(parent);
+  dir.makeDir(parent);
+}
+
+fn _connect(path: string): any {
+  _ensureParent(path);
+  let conn = database.connect("sqlite://" + path);
+  conn.exec("PRAGMA foreign_keys = ON");
+  return conn;
+}
+
+fn _migrate(conn: any): void {
+  for statement in _ddl {
+    conn.exec(statement);
+  }
+  conn.exec("PRAGMA user_version = " + str(SCHEMA_VERSION));
+}
+
+/** True when `path` holds a readable Econova database. */
+fn exists(path: string): bool {
+  if (!fs.exists(path)) {
+    return false;
+  }
+  let conn = _connect(path);
+  defer { conn.close(); }
+  let rows = conn.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'entries'");
+  return len(rows) > 0;
+}
+
+/** Opens (creating if needed) the database at `path`. */
+fn open(path: string): any {
+  let conn = _connect(path);
+  _migrate(conn);
+  return conn;
+}
+
+/** Reads the whole book from the database at `path`. */
+fn load(path: string): map {
+  let conn = open(path);
+  defer { conn.close(); }
+  let data = {
+    version: persistence.VERSION,
+    company: {name: "", taxId: "", currency: ""},
+    accounts: [],
+    parties: [],
+    entries: [],
+    invoices: [],
+    assets: [],
+    periods: {},
+    closings: [],
+    openingEntry: "",
+    openingClosed: false,
+  };
+  for row in conn.all("SELECT name, tax_id, currency FROM company WHERE id = 1") {
+    data.company = {name: row.name, taxId: row.tax_id, currency: row.currency};
+  }
+  for row in conn.all("SELECT code, name, type, side, postable FROM accounts ORDER BY seq") {
+    data.accounts[len(data.accounts)] = {
+      code: row.code,
+      name: row.name,
+      type: row.type,
+      side: row.side,
+      postable: _int(row.postable) == 1,
+    };
+  }
+  for row in conn.all("SELECT id, name, type, tax_id, account, email, phone FROM parties ORDER BY seq") {
+    data.parties[len(data.parties)] = {
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      taxId: row.tax_id,
+      account: row.account,
+      email: row.email,
+      phone: row.phone,
+    };
+  }
+  let lines = {};
+  for row in conn.all("SELECT entry_id, account, debit, credit, party, document FROM entry_lines ORDER BY entry_id, line_no") {
+    let key = row.entry_id;
+    if (lines[key] == nil) {
+      lines[key] = [];
+    }
+    lines[key][len(lines[key])] = {
+      account: row.account,
+      debit: row.debit,
+      credit: row.credit,
+      party: row.party,
+      document: row.document,
+    };
+  }
+  for row in conn.all("SELECT id, date, description, reference, type, voided, voided_by, posted, number FROM entries ORDER BY seq") {
+    data.entries[len(data.entries)] = {
+      id: row.id,
+      date: row.date,
+      description: row.description,
+      reference: row.reference,
+      type: row.type,
+      lines: lines[row.id] == nil ? [] : lines[row.id],
+      voided: _int(row.voided) == 1,
+      voidedBy: row.voided_by,
+      posted: _int(row.posted) == 1,
+      number: _int(row.number),
+    };
+  }
+  let invoiceLines = {};
+  for row in conn.all("SELECT invoice_id, description, account, count, price, rate, amount, tax FROM invoice_lines ORDER BY invoice_id, line_no") {
+    let key = row.invoice_id;
+    if (invoiceLines[key] == nil) {
+      invoiceLines[key] = [];
+    }
+    invoiceLines[key][len(invoiceLines[key])] = {
+      description: row.description,
+      account: row.account,
+      count: row.count,
+      price: row.price,
+      rate: row.rate,
+      amount: row.amount,
+      tax: row.tax,
+    };
+  }
+  let invoicePayments = {};
+  for row in conn.all("SELECT invoice_id, date, amount, account, entry FROM invoice_payments ORDER BY invoice_id, payment_no") {
+    let key = row.invoice_id;
+    if (invoicePayments[key] == nil) {
+      invoicePayments[key] = [];
+    }
+    invoicePayments[key][len(invoicePayments[key])] = {
+      date: row.date,
+      amount: row.amount,
+      account: row.account,
+      entry: row.entry,
+    };
+  }
+  for row in conn.all("SELECT id, type, number, date, due_date, party, subtotal, tax, total, status, entry, voided, voided_by, voided_date, notes FROM invoices ORDER BY seq") {
+    data.invoices[len(data.invoices)] = {
+      id: row.id,
+      type: row.type,
+      number: row.number,
+      date: row.date,
+      dueDate: row.due_date,
+      party: row.party,
+      lines: invoiceLines[row.id] == nil ? [] : invoiceLines[row.id],
+      subtotal: row.subtotal,
+      tax: row.tax,
+      total: row.total,
+      status: row.status,
+      payments: invoicePayments[row.id] == nil ? [] : invoicePayments[row.id],
+      entry: row.entry,
+      voided: _int(row.voided) == 1,
+      voidedBy: row.voided_by,
+      voidedDate: row.voided_date,
+      notes: row.notes,
+    };
+  }
+  let depreciations = {};
+  for row in conn.all("SELECT asset_code, period, date, amount, entry FROM asset_depreciations ORDER BY asset_code, period") {
+    let key = row.asset_code;
+    if (depreciations[key] == nil) {
+      depreciations[key] = [];
+    }
+    depreciations[key][len(depreciations[key])] = {
+      period: row.period,
+      date: row.date,
+      amount: row.amount,
+      entry: row.entry,
+    };
+  }
+  for row in conn.all("SELECT code, name, date, cost, residual, life_months, asset_account, accumulated_account, expense_account, status FROM assets ORDER BY seq") {
+    data.assets[len(data.assets)] = {
+      code: row.code,
+      name: row.name,
+      date: row.date,
+      cost: row.cost,
+      residual: row.residual,
+      lifeMonths: _int(row.life_months),
+      assetAccount: row.asset_account,
+      accumulatedAccount: row.accumulated_account,
+      expenseAccount: row.expense_account,
+      status: row.status,
+      depreciations: depreciations[row.code] == nil ? [] : depreciations[row.code],
+    };
+  }
+  for row in conn.all("SELECT month, status FROM periods ORDER BY month") {
+    data.periods[row.month] = row.status;
+  }
+  for row in conn.all("SELECT year, date, entry, result FROM closings ORDER BY seq") {
+    data.closings[len(data.closings)] = {
+      year: _int(row.year),
+      date: row.date,
+      entry: row.entry,
+      result: row.result,
+    };
+  }
+  for row in conn.all("SELECT key, value FROM meta") {
+    if (row.key == "opening_entry") {
+      data.openingEntry = row.value;
+    } else if (row.key == "opening_closed") {
+      data.openingClosed = row.value == "1";
+    }
+  }
+  return persistence.bookFromJson(data);
+}
+
+fn _write(conn: any, data: map): void {
+  conn.run("INSERT INTO company (id, name, tax_id, currency) VALUES (1, ?, ?, ?)",
+  data.company.name, data.company.taxId, data.company.currency);
+  var seq = 0;
+  for account in data.accounts {
+    conn.run("INSERT INTO accounts (code, seq, name, type, side, postable) VALUES (?, ?, ?, ?, ?, ?)",
+    account.code, seq, account.name, account.type, account.side,
+    _flag(account.postable));
+    seq = seq + 1;
+  }
+  seq = 0;
+  for party in data.parties {
+    conn.run("INSERT INTO parties (id, seq, name, type, tax_id, account, email, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    party.id, seq, party.name, party.type, _text(party.taxId),
+    _text(party.account), _text(party.email), _text(party.phone));
+    seq = seq + 1;
+  }
+  seq = 0;
+  for entry in data.entries {
+    conn.run("INSERT INTO entries (id, seq, date, description, reference, type, voided, voided_by, posted, number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    entry.id, seq, entry.date, entry.description, _text(entry.reference),
+    entry.type, _flag(entry.voided), _text(entry.voidedBy), _flag(entry.posted),
+    _int(entry.number));
+    seq = seq + 1;
+    var index = 0;
+    for item in entry.lines {
+      conn.run("INSERT INTO entry_lines (entry_id, line_no, account, debit, credit, party, document) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      entry.id, index, item.account, item.debit, item.credit, _text(item.party),
+      _text(item.document));
+      index = index + 1;
+    }
+  }
+  seq = 0;
+  for invoice in data.invoices {
+    conn.run("INSERT INTO invoices (id, seq, type, number, date, due_date, party, subtotal, tax, total, status, entry, voided, voided_by, voided_date, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    invoice.id, seq, invoice.type, invoice.number, invoice.date,
+    _text(invoice.dueDate),
+    invoice.party, invoice.subtotal, invoice.tax, invoice.total, invoice.status,
+    _text(invoice.entry), _flag(invoice.voided), _text(invoice.voidedBy),
+    _text(invoice.voidedDate), _text(invoice.notes));
+    seq = seq + 1;
+    var index = 0;
+    for item in invoice.lines {
+      conn.run("INSERT INTO invoice_lines (invoice_id, line_no, description, account, count, price, rate, amount, tax) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      invoice.id, index, item.description, item.account, item.count, item.price,
+      item.rate, item.amount, item.tax);
+      index = index + 1;
+    }
+    index = 0;
+    for payment in invoice.payments {
+      conn.run("INSERT INTO invoice_payments (invoice_id, payment_no, date, amount, account, entry) VALUES (?, ?, ?, ?, ?, ?)",
+      invoice.id, index, payment.date, payment.amount, _text(payment.account),
+      _text(payment.entry));
+      index = index + 1;
+    }
+  }
+  seq = 0;
+  for asset in data.assets {
+    conn.run("INSERT INTO assets (code, seq, name, date, cost, residual, life_months, asset_account, accumulated_account, expense_account, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    asset.code, seq, asset.name, asset.date, asset.cost, asset.residual,
+    _int(asset.lifeMonths), asset.assetAccount, asset.accumulatedAccount,
+    asset.expenseAccount, asset.status);
+    seq = seq + 1;
+    for item in asset.depreciations {
+      conn.run("INSERT INTO asset_depreciations (asset_code, period, date, amount, entry) VALUES (?, ?, ?, ?, ?)",
+      asset.code, item.period, item.date, item.amount, _text(item.entry));
+    }
+  }
+  for key in data.periods {
+    conn.run("INSERT INTO periods (month, status) VALUES (?, ?)", key,
+    data.periods[key]);
+  }
+  seq = 0;
+  for closing in data.closings {
+    conn.run("INSERT INTO closings (year, seq, date, entry, result) VALUES (?, ?, ?, ?, ?)",
+    _int(closing.year), seq, closing.date, _text(closing.entry), closing.result);
+    seq = seq + 1;
+  }
+  conn.run("INSERT INTO meta (key, value) VALUES ('opening_entry', ?)",
+  data.openingEntry == nil ? "" : data.openingEntry);
+  conn.run("INSERT INTO meta (key, value) VALUES ('opening_closed', ?)",
+  data.openingClosed == true ? "1" : "0");
+}
+
+/**
+ * Writes the whole book to the database at `path`, replacing its contents.
+ *
+ * A full rewrite in one transaction keeps the file consistent with the
+ * in-memory book: the dashboard mutates the book and persists after every
+ * action, so there is no partial state to merge.
+ */
+fn _rewrite(conn: any, data: map): void {
+  for table in _tables {
+    conn.exec("DELETE FROM " + table);
+  }
+  _write(conn, data);
+}
+
+fn save(book: map, path: string): void {
+  let data = persistence.toJson(book);
+  let conn = open(path);
+  defer { conn.close(); }
+  _ = conn.transaction(() => _rewrite(conn, data));
+}
+
+/** Copies a JSON book into a fresh database, returning the entry count. */
+fn importJson(jsonPath: string, path: string): int {
+  let book = persistence.load(jsonPath);
+  save(book, path);
+  return len(book.entries);
+}
+
+/** Writes the database book to a JSON file, returning the entry count. */
+fn exportJson(path: string, jsonPath: string): int {
+  let book = load(path);
+  persistence.save(book, jsonPath);
+  return len(book.entries);
+}
