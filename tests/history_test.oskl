@@ -5,17 +5,17 @@ import econova.ledger as ledger;
 import econova.money as money;
 
 let book = demo.book();
-let range = history.window(2026);
-assertEq(range.from, "2024-01-01");
-assertEq(range.to, "2026-12-31");
-assertEq(range.label, "2024-2026");
+let bounds = history.window(2026);
+assertEq(bounds.from, "2024-01-01");
+assertEq(bounds.to, "2026-12-31");
+assertEq(bounds.label, "2024-2026");
 
 let entries = history.entries(book, 2026);
 assert(len(entries) > 0);
-assertEq(len(entries), len(ledger.sortedEntries(book, range.from, range.to)));
+assertEq(len(entries), len(ledger.sortedEntries(book, bounds.from, bounds.to)));
 for entry in entries {
   assertEq(entry.posted, true);
-  assert(entry.date >= range.from && entry.date <= range.to);
+  assert(entry.date >= bounds.from && entry.date <= bounds.to);
 }
 
 let data = history.summary(book, 2026);

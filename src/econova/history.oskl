@@ -24,12 +24,12 @@ fn window(endYear: int): map {
 
 // Posted entries only: drafts are not part of the historical file.
 fn entries(book: map, endYear: int): array {
-  let range = window(endYear);
-  return ledger.sortedEntries(book, range.from, range.to);
+  let bounds = window(endYear);
+  return ledger.sortedEntries(book, bounds.from, bounds.to);
 }
 
 fn summary(book: map, endYear: int): map {
-  let range = window(endYear);
+  let bounds = window(endYear);
   let found = entries(book, endYear);
   var debit = money.zero();
   var credit = money.zero();
@@ -44,9 +44,9 @@ fn summary(book: map, endYear: int): map {
     }
   }
   return {
-    from: range.from,
-    to: range.to,
-    label: range.label,
+    from: bounds.from,
+    to: bounds.to,
+    label: bounds.label,
     entries: len(found),
     voided: voided,
     debit: debit.setScale(2, "HALF_UP"),
