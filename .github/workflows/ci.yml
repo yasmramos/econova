@@ -130,6 +130,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "lib.exe failed with exit code $LASTEXITCODE" }
           Add-Content -Path $env:GITHUB_ENV -Value "SQLITE_DIR=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "LIB=$($env:LIB);$dir"
+          # The Windows interpreter loads the driver from PATH at run time.
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
 
       - name: Build native UI
         shell: bash
