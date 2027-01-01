@@ -1,5 +1,6 @@
 import econova.dashboard_view as dashboard;
 import econova.assets as assets;
+import econova.history as history;
 import econova.ledger as ledger;
 
 assertEq(len(dashboard.invoiceRows(0)), 4);
@@ -16,7 +17,9 @@ assertEq(dashboard.cashSeries()[6], 17869800);
 
 assert(len(dashboard.historyRows()) > 0);
 assertEq(dashboard.historyRows()[0][2], "Apertura de ejercicio");
-assertEq(dashboard.historyLabel, "2024-2026");
+assertEq(history.window(2026).label, "2024-2026");
+assertEq(dashboard.historyLabel,
+str(history.currentYear() - 2) + "-" + str(history.currentYear()));
 
 assertEq(len(dashboard.partyRows()), 3);
 assertEq(dashboard.partyRows()[0][1], "Andes SRL");
