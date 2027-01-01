@@ -116,7 +116,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "lib.exe failed with exit code $LASTEXITCODE" }
           Add-Content -Path $env:GITHUB_ENV -Value "SQLITE_DIR=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "LIB=$($env:LIB);$dir"
-          # The Windows interpreter loads the driver from PATH at run time.
+          # The Windows interpreter resolves the driver next to itself.
+          Copy-Item (Join-Path $dir 'sqlite3.dll') (Join-Path $env:USERPROFILE '.oskel\bin') -Force
           Add-Content -Path $env:GITHUB_PATH -Value $dir
 
       - name: Build and package (Windows)
