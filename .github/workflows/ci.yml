@@ -114,6 +114,23 @@ jobs:
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
+      - name: Install SQLite for the hosted driver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The Windows toolchain ships no sqlite3 import library, so take the
+          # official DLL and generate one from its .def file.
+          $zip = Join-Path $env:RUNNER_TEMP 'sqlite-dll.zip'
+          Invoke-WebRequest -Uri 'https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip' -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '7a33322371a02704554eace07eeb93d05f424533bd58ca4208c982d944e5e046') { throw "checksum mismatch for sqlite-dll.zip" }
+          $dir = Join-Path $env:RUNNER_TEMP 'sqlite'
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          lib /def:"$dir\sqlite3.def" /machine:x64 /out:"$dir\sqlite3.lib"
+          if ($LASTEXITCODE -ne 0) { throw "lib.exe failed with exit code $LASTEXITCODE" }
+          Add-Content -Path $env:GITHUB_ENV -Value "SQLITE_DIR=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "LIB=$($env:LIB);$dir"
+
       - name: Build native UI
         shell: bash
         env:
@@ -138,9 +155,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item econova.exe, SDL3.dll, skia_shim.dll, oskel_webview.dll, README.md, LICENSE dist/
           # The SQLite driver is a host library; ship the DLL next to the exe.
-          Get-ChildItem -Path (Join-Path $env:USERPROFILE '.oskel') -Filter sqlite3.dll -Recurse |
-            Select-Object -First 1 |
-            ForEach-Object { Copy-Item $_.FullName dist/ }
+          Copy-Item (Join-Path $env:SQLITE_DIR 'sqlite3.dll') dist/
 
       - name: Verify packaged artifact
         shell: bash
