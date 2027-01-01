@@ -18,6 +18,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # Sequential so the Windows leg can download the Linux reference dump.
+      max-parallel: 1
       matrix:
         include:
           - os: ubuntu-latest
@@ -100,6 +102,14 @@ jobs:
           tar -C dist -czf "$archive" .
           sha256sum "$archive" > "$archive.sha256"
 
+      - name: Upload the reference display list
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dump-reference-linux
+          path: dump-vm.json
+          if-no-files-found: error
+
       - name: Install SQLite for the hosted driver
         shell: pwsh
         run: |
@@ -138,15 +148,23 @@ jobs:
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
           [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $archive`n")
 
-      - name: Verify VM/native display-list parity (Windows)
+      - name: Download the reference display list (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: dump-reference-linux
+          path: reference
+
+      - name: Verify native display-list parity (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          # The Windows CRT opens the VM's stdout in text mode (CRLF) while the
-          # native runtime switches to binary (LF); compare the lines, not the
-          # line endings.
-          oskel src/econova/ui_main.oskl --dump > dump-vm.json
+          # Compare against the Linux VM reference: the Windows interpreter
+          # cannot host the SQLite driver. The Windows CRT opens stdout in text
+          # mode (CRLF) while the native runtime switches to binary (LF), so
+          # compare the lines, not the line endings.
+          cp reference/dump-vm.json dump-vm.json
           ./econova.exe --dump > dump-native.json
           diff -u --strip-trailing-cr dump-vm.json dump-native.json
 
