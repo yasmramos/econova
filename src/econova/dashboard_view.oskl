@@ -1681,6 +1681,10 @@ fn partyRows(): array {
   return rows;
 }
 
+fn countLabel(count: int, singular: string, plural: string): string {
+  return str(count) + " " + (count == 1 ? singular : plural);
+}
+
 fn partySummary(): string {
   var customers = 0;
   var suppliers = 0;
@@ -1696,7 +1700,8 @@ fn partySummary(): string {
       receivable = money.add(receivable, balance);
     }
   }
-  return str(customers) + " clientes · " + str(suppliers) + " proveedores · "
+  return countLabel(customers, "cliente", "clientes") + " · "
+  + countLabel(suppliers, "proveedor", "proveedores") + " · "
   + "Por cobrar " + amount(receivable) + " · Por pagar " + amount(payable);
 }
 

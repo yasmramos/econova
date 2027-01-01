@@ -401,4 +401,16 @@ assertEq(collapsedSidebar.w, 76);
 assertEq(collapsedSidebar.h, 500);
 assertEq(collapsedSidebar.radius, 0);
 
+// The parties summary spells out counts, including the singular case.
+let partiesRoot = dashboard.buildDashboard(demo.book(), false, 4);
+ui.layout(partiesRoot, dashboard.WIDTH, dashboard.HEIGHT);
+var partiesText = "";
+for command in ui.commands(partiesRoot) {
+  if (command.kind == "text") {
+    partiesText = partiesText + command.text + "\n";
+  }
+}
+assertEq(partiesText.contains("2 clientes"), true);
+assertEq(partiesText.contains("1 proveedor ·"), true);
+
 print("dashboard_ui_test: ok");
