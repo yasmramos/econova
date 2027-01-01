@@ -53,8 +53,12 @@ migrations and the conversion, and the dashboard persists through it.
   JSON fixtures.
 - **The SQLite driver is a host library.** The Linux binary is built with
   `oskel build --mode hosted --link-lib sqlite3` and ships `libsqlite3.so.0`
-  (Windows: `sqlite3.dll`) next to the executable, the same way the UI runtime
-  is bundled.
+  next to the executable, the same way the UI runtime is bundled. On Windows the
+  toolchain ships no import library, so CI builds `sqlite3.lib` from the
+  official `sqlite3.def` and ships that DLL. The Windows *interpreter* has no
+  SQLite driver at all, so the VM cannot run the dashboard there and the Windows
+  job compares its native binary against the display list the Linux job
+  publishes.
 
 ## Consequences
 
@@ -69,6 +73,10 @@ migrations and the conversion, and the dashboard persists through it.
   WebAssembly build of the dashboard is no longer possible without a shim.
 - Queries are now possible without loading the book, which is the door to the
   reports view the dashboard still lacks.
+- The dashboard can no longer be executed by a Windows interpreter. Anyone
+  running `oskelp test` or `oskel ui_main.oskl` on Windows needs a build of the
+  toolchain that links SQLite; the suites and the reference dump therefore run
+  on Linux.
 
 ## Alternatives considered
 

@@ -246,6 +246,12 @@ An installed Oskel SDK ships the SDL3, Skia and WebView runtime. A source
 checkout can point at the same files with
 `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
 
+The SQLite driver is a host library, so a native build needs
+`--link-lib sqlite3` and the packaged binary ships `libsqlite3.so.0`
+(Windows: `sqlite3.dll`) beside it. The Windows *interpreter* does not bundle
+SQLite: the suites and the reference display list run on Linux, and the Windows
+CI compares its native binary against that reference.
+
 ### Data and persistence
 
 The dashboard starts with a complete in-memory demo book. Use
