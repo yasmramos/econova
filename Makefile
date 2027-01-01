@@ -1,7 +1,6 @@
 OSKEL ?= oskel
 OSKELP ?= oskelp
 OSKELINT ?= oskelint
-OSKEL_FMT ?= oskel-fmt
 SRC := $(wildcard src/econova/*.oskl)
 TESTS := $(wildcard tests/*_test.oskl)
 
@@ -45,10 +44,10 @@ check:
 	$(OSKEL) -c src/econova/ui_main.oskl
 
 fmt:
-	$(OSKEL_FMT) $(SRC) $(TESTS)
+	$(OSKELP) fmt
 
 fmt-check:
-	$(OSKEL_FMT) --check $(SRC) $(TESTS)
+	$(OSKELP) fmt --check
 
 lint:
 	$(OSKELINT) --enable truthy-condition $(SRC) $(TESTS)

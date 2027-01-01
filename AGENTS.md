@@ -68,8 +68,9 @@ oskelp test
 `oskelp` and `oskelc` must be on `PATH`. If you use an unpacked Oskel release,
 add its `bin` directory to `PATH`; if you use a local build, also set
 `OSKEL_STDLIB` or point `PATH` at the build directory, and set
-`OSKEL_UI_LIBDIR` to the directory that contains the SDL3/Skia runtime. CI uses
-Oskel v0.7.0 from the official release.
+`OSKEL_UI_LIBDIR` to the directory that contains the SDL3/Skia/WebView runtime.
+CI uses Oskel v0.8.0 from the official release. The 0.8.0 Linux toolchain links
+`libpq`, so `libpq5` must be installed before running `oskel`.
 
 Other useful commands:
 
@@ -87,9 +88,13 @@ SDL_VIDEODRIVER=dummy "$OSKEL" src/econova/ui_main.oskl --frames 1
 Formatting and linting use the Oskel tools when available:
 
 ```sh
-oskel-fmt src/econova/*.oskl tests/*.oskl
+oskelp fmt             # rewrite every package file in place
+oskelp fmt --check     # report the files that would change
 oskelint --enable truthy-condition src/econova/*.oskl tests/*.oskl
 ```
+
+`oskel-fmt` needs `-w` to rewrite a file: without it, it prints the formatted
+source to standard output.
 
 The VM and the hosted native binary must produce byte-identical `--dump`
 display lists.

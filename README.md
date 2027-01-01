@@ -3,7 +3,8 @@
 [![CI](https://github.com/yasmramos/econova/actions/workflows/ci.yml/badge.svg)](https://github.com/yasmramos/econova/actions/workflows/ci.yml)
 [![Release](https://github.com/yasmramos/econova/actions/workflows/release.yml/badge.svg)](https://github.com/yasmramos/econova/actions/workflows/release.yml)
 
-**Double-entry accounting system written in [Oskel](https://github.com/yasmramos/Oskel).**
+**Double-entry accounting system written in
+[Oskel](https://github.com/oskel-lang/Oskel), targeting Oskel 0.8.0.**
 
 Econova keeps the chart of accounts, journal, general ledger, third parties,
 sales and purchase invoices with VAT, receipts and payments, year-end closing
@@ -79,17 +80,29 @@ Activo: 235.700,00    Pasivo: 8.400,00    Cuadra: sí
 
 ## Requirements
 
-Econova runs on the Oskel interpreter. To build Oskel from source:
+Econova runs on the Oskel interpreter, version 0.8.0. The easiest install is
+the official release, which ships `oskel`, `oskelc`, `oskelp`, `oskelint` and
+`oskel-fmt` with the standard library and the native UI runtime:
 
 ```sh
-git clone https://github.com/yasmramos/Oskel.git
+curl -fsSLO https://github.com/oskel-lang/Oskel/releases/download/v0.8.0/oskel-linux-x64.tar.gz
+mkdir -p "$HOME/.oskel" && tar -xzf oskel-linux-x64.tar.gz -C "$HOME/.oskel"
+export PATH="$HOME/.oskel/bin:$PATH"
+```
+
+On Linux the toolchain links `libpq` (used by `std.database`), so `libpq5` has
+to be installed (`sudo apt-get install libpq5`). To build Oskel from source
+instead:
+
+```sh
+git clone https://github.com/oskel-lang/Oskel.git
 cd Oskel
 ./build.sh
 ```
 
 That leaves the executable at `Oskel/build/oskel`. You can also use an Oskel
 installation that already has `oskel` on `PATH`. The desktop dashboard needs
-the SDL3/Skia runtime that ships with Oskel under `lib/oskel/ui`.
+the SDL3, Skia and WebView runtime that ships with Oskel under `lib/oskel/ui`.
 
 ## Quick start
 
@@ -134,10 +147,10 @@ make ui-native OSKEL=/path/to/Oskel/build/oskel
 ./econova
 ```
 
-On Windows the build writes `econova.exe` and copies `SDL3.dll` and
-`skia_shim.dll` beside it. On Linux the binary records the Oskel UI library
-directory; the release tarball bundles those libraries and sets an
-`$ORIGIN/lib` rpath.
+On Windows the build writes `econova.exe` and copies `SDL3.dll`,
+`skia_shim.dll` and `oskel_webview.dll` beside it. On Linux the binary records
+the Oskel UI library directory; the release tarball bundles those libraries and
+sets an `$ORIGIN/lib` rpath.
 
 The VM and the native binary must print the same display list for `--dump`;
 CI checks that parity.
@@ -218,8 +231,9 @@ point. It accepts
 tests). With `--datos`, accounts and entries created from the forms are saved
 back to that JSON file; the built-in demo book stays in memory.
 
-An installed Oskel SDK ships the SDL3 and Skia runtime. A source checkout can
-point at the same files with `OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
+An installed Oskel SDK ships the SDL3, Skia and WebView runtime. A source
+checkout can point at the same files with
+`OSKEL_UI_LIBDIR=/path/to/lib/oskel/ui`.
 
 ### Data and persistence
 
@@ -239,7 +253,7 @@ make ui-dump         # prints the display list as JSON
 make ui-native       # builds the econova binary
 make test            # the eighteen suites through oskelp
 make check           # compile check for the UI
-make fmt             # oskel-fmt over src/ and tests/
+make fmt             # oskel-fmt over src/ and tests/, in place
 make lint            # oskelint with the truthy-condition rule
 make dashboard-check # headless dashboard widget-tree check
 make dashboard-smoke # native window, one frame, SDL dummy driver
@@ -363,7 +377,7 @@ OSKEL_MODULE_ROOT="$PWD/src" oskelp test
 
 `oskelp` must be on `PATH` together with `oskelc`. If you use a local
 toolchain, export `OSKEL_STDLIB` or add the Oskel prefix to `PATH`. CI uses
-Oskel v0.7.0 from its official release.
+Oskel v0.8.0 from its official release.
 
 Each `tests/*_test.oskl` is a complete program: if it exits with code 0, the
 suite passed. You can also run one suite on its own:
@@ -376,10 +390,10 @@ OSKEL_MODULE_ROOT=src OSKEL_STDLIB=/path/to/Oskel/std \
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): on every push to `main` and every pull
-  request it runs formatting, compilation, lint, `oskelp test`, the Linux native
-  UI build and a byte-for-byte comparison of the `--dump` display list between
-  the VM and the binary. A second job builds the Windows x86-64 UI and runs the
-  same parity check.
+  request it runs `oskelp fmt --check`, compilation, lint, `oskelp test`, the
+  Linux native UI build and a byte-for-byte comparison of the `--dump` display
+  list between the VM and the binary. A second job builds the Windows x86-64 UI
+  and runs the same parity check.
 - **Release** (`.github/workflows/release.yml`): when a `v*` tag is published it
   repeats the tests, builds the Linux x86-64 and Windows x86-64 UI binaries,
   bundles the SDL3/Skia runtime, creates a tar.gz/zip with a checksum for each
