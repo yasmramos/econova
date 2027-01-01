@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OSKEL_VERSION: v0.7.0
+  OSKEL_VERSION: v0.8.0
   OSKEL_MODULE_ROOT: ${{ github.workspace }}/src
 
 jobs:
@@ -25,11 +25,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install system dependencies
+        # The Oskel 0.8.0 toolchain links libpq for std.database; patchelf sets
+        # the bundled runtime rpath.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq5 patchelf
+
       - name: Install Oskel ${{ env.OSKEL_VERSION }}
         shell: bash
         run: |
           set -euo pipefail
-          base="https://github.com/yasmramos/Oskel/releases/download/${OSKEL_VERSION}"
+          base="https://github.com/oskel-lang/Oskel/releases/download/${OSKEL_VERSION}"
           archive="oskel-linux-x64.tar.gz"
           curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${archive}" "${base}/${archive}"
           curl -fsSL --retry 3 --retry-delay 2 -o /tmp/SHA256SUMS "${base}/SHA256SUMS"
@@ -39,7 +46,7 @@ jobs:
           echo "$HOME/.oskel/bin" >> "$GITHUB_PATH"
 
       - name: Check formatting
-        run: oskel-fmt --check src/econova/*.oskl tests/*.oskl
+        run: oskelp fmt --check
 
       - name: Compile
         run: oskelp check
@@ -49,9 +56,6 @@ jobs:
 
       - name: Test
         run: oskelp test
-
-      - name: Install patchelf
-        run: sudo apt-get update && sudo apt-get install -y patchelf
 
       - name: Build native UI
         run: oskel build src/econova/ui_main.oskl --mode hosted -o econova
@@ -70,6 +74,7 @@ jobs:
           cp econova dist/
           cp "$HOME/.oskel/lib/oskel/ui/libSDL3.so.0" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/libskia_shim.so" dist/lib/
+          cp "$HOME/.oskel/lib/oskel/ui/liboskel_webview.so" dist/lib/
           patchelf --set-rpath '$ORIGIN/lib' dist/econova
           cp README.md LICENSE dist/
           dist/econova --dump > dump-packaged.json
@@ -93,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $base = "https://github.com/yasmramos/Oskel/releases/download/$env:OSKEL_VERSION"
+          $base = "https://github.com/oskel-lang/Oskel/releases/download/$env:OSKEL_VERSION"
           $archive = "oskel-windows-x64.zip"
           $download = Join-Path $env:RUNNER_TEMP $archive
           $sums = Join-Path $env:RUNNER_TEMP 'SHA256SUMS'
@@ -130,7 +135,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item econova.exe, SDL3.dll, skia_shim.dll, README.md, LICENSE dist/
+          Copy-Item econova.exe, SDL3.dll, skia_shim.dll, oskel_webview.dll, README.md, LICENSE dist/
 
       - name: Verify packaged artifact
         shell: bash

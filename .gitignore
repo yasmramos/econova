@@ -3,6 +3,8 @@ data/*.csv
 target/
 build/
 *.oskc
+*.oskpkg
+.oskel/
 .openhands/
 
 /econova
@@ -18,3 +20,4 @@ econova-*.zip
 econova-*.sha256
 SDL3.dll
 skia_shim.dll
+oskel_webview.dll
