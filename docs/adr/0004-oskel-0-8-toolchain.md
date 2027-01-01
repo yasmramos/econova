@@ -24,6 +24,15 @@ function signature, uses no `trait`, no `extern "C"` and none of the renamed
 byte/float/parse builtins, and has no `;` after a `}` block. `oskelp check`,
 `oskelp fmt --check`, `oskelint` and `oskelp test` are clean on 0.8.0.
 
+One standard-library change did break the dashboard silently. A `Table` paints
+the rows held in `items`, the array it receives in its constructor, while the
+dashboard repainted its detail tables by assigning `table.rows = rows`. On
+0.8.0 that assignment left the visible table untouched, so the journal,
+history and asset detail panels showed only a header and the invoice filters
+appeared to do nothing. `dashboard_view.setRows` now moves both fields
+together, and `dashboard_actions_test` asserts that selecting an entry paints
+its lines.
+
 ## Decision
 
 Target Oskel 0.8.0 for the toolchain and for the published UI binaries:
@@ -60,6 +69,8 @@ Negative:
   list and the `$ORIGIN/lib` rpath have one more file to keep in sync.
 - Contributors with a v0.7.0 install have to upgrade; `oskel-fmt` without `-w`
   silently becomes a no-op write.
+- A widget that keeps its rows in a second field needs that field updated too;
+  the 0.8.0 table does not observe `rows` after construction.
 
 ## Alternatives considered
 
@@ -74,8 +85,8 @@ Negative:
 
 ## Follow-up
 
-- Refresh the committed screenshots in `docs/screenshots/`: they were rendered
-  before the footer version string changed and still show `Oskel 0.7.0`.
+- Refresh the committed screenshots in `docs/screenshots/` whenever the widget
+  tree changes; they are rendered from the display list of the current tree.
 - Bump `OSKEL_VERSION`, the README/AGENTS version notes and this ADR together
   when a new Oskel release is adopted.
 - Keep the packaging lists in `ci.yml` and `release.yml` in step with the

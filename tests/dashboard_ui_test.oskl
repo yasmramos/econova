@@ -36,6 +36,28 @@ assertEq(text.contains("Clasificador de Cuentas"), true);
 assertEq(text.contains("Facturas"), true);
 assertEq(text.contains("Histórico"), true);
 assertEq(text.contains("Cuadra"), true);
+assertEq(text.contains("MENÚ"), true);
+assertEq(text.contains("Actividad reciente"), true);
+assertEq(text.contains("Últimos comprobantes del libro diario."), true);
+assertEq(text.contains("Activo = pasivo + patrimonio"), true);
+assertEq(text.contains("Ver diario"), true);
+
+// The balance badge sits in its own row below the equity line.
+var equityY = -1;
+var badgeY = -1;
+var badgeBottom = 0;
+for command in commands {
+  if (command.kind == "text" && command.text == "Patrimonio + resultado") {
+    equityY = command.y;
+  }
+  if (command.kind == "text" && command.text == "Cuadra") {
+    badgeY = command.y;
+    badgeBottom = command.y + command.h;
+  }
+}
+assert(equityY > 0);
+assert(badgeY > equityY);
+assert(badgeBottom <= equityY + 60);
 
 var dashboardX = 0;
 var dashboardY = 0;
@@ -262,10 +284,26 @@ for command in assetsView {
   }
 }
 assertEq(assetsText.contains("Activos fijos"), true);
-assertEq(assetsText.contains("Depreciación"), true);
-assertEq(assetsText.contains("Valor neto"), true);
+assertEq(assetsText.contains("Sin activos fijos"), true);
+assertEq(assetsText.contains("Registre un activo"), true);
 assertEq(assetsText.contains("Caja + banco"), false);
 assertEq(assetsText.contains("Posición patrimonial"), false);
+
+// The treasury chart adds the period range under the sparkline.
+let chartRoot = dashboard.buildDashboard(demo.book(), true, 0);
+ui.layout(chartRoot, dashboard.WIDTH, dashboard.HEIGHT);
+var chartText = "";
+for command in ui.commands(chartRoot) {
+  if (command.kind == "text") {
+    chartText = chartText + command.text + "\n";
+  }
+}
+assertEq(chartText.contains("Tesorería"), true);
+assertEq(chartText.contains("Mínimo del período"), true);
+assertEq(chartText.contains("Máximo del período"), true);
+assertEq(chartText.contains("IVA del período"), true);
+assertEq(chartText.contains("Posición patrimonial"), true);
+assertEq(chartText.contains("Actividad reciente"), true);
 
 let assetBook = ledger.newBook(ledger.defaultCompany("Panel", "30-1", "$"));
 let equipment = assets.create("AF-001", "Equipo de cómputo", "2026-01-01",
@@ -283,6 +321,21 @@ assertEq(assetViewText.contains("Activos fijos"), true);
 assertEq(assetViewText.contains("AF-001"), true);
 assertEq(assetViewText.contains("Equipo de cómputo"), true);
 assertEq(assetViewText.contains("1.200,00"), true);
+assertEq(assetViewText.contains("Depreciación"), true);
+assertEq(assetViewText.contains("Valor neto"), true);
+assertEq(assetViewText.contains("Sin activos fijos"), false);
+
+let emptyInvoiceBook = ledger.newBook(ledger.defaultCompany("Panel", "30-1", "$"));
+let emptyInvoiceRoot = dashboard.buildDashboard(emptyInvoiceBook, false, 3);
+ui.layout(emptyInvoiceRoot, dashboard.WIDTH, dashboard.HEIGHT);
+var emptyInvoiceText = "";
+for command in ui.commands(emptyInvoiceRoot) {
+  if (command.kind == "text") {
+    emptyInvoiceText = emptyInvoiceText + command.text + "\n";
+  }
+}
+assertEq(emptyInvoiceText.contains("Sin facturas"), true);
+assertEq(emptyInvoiceText.contains("Todavía no hay facturas registradas."), true);
 
 let responsiveRoot = dashboard.buildDashboard(demo.book(), false, 0);
 ui.layout(responsiveRoot, 700, 600);

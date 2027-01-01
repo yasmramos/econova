@@ -171,8 +171,11 @@ make ui-native        # builds the econova binary
 The window has a collapsible sidebar with this navigation:
 
 - **Dashboard**: treasury, receivables, payables, VAT, result and balance-sheet
-  position, plus a treasury trend chart. Its KPI cards and the
-  **Resultado del ejercicio** strip belong only to this view and are not
+  position, plus a treasury trend chart and the last five journal entries.
+  Each KPI card pairs the amount with its source (`Caja + banco`, `Clientes`,
+  `Proveedores`, `Débito - crédito`) and the VAT card splits the period's debit
+  and credit into a share bar that ends in **Saldo a pagar**. Its KPI cards and
+  the **Resultado del ejercicio** strip belong only to this view and are not
   repeated in the other sections.
 - **Contabilidad** with two submenus:
   - **Comprobantes de Operaciones**: every journal entry with date,
@@ -192,7 +195,8 @@ The window has a collapsible sidebar with this navigation:
 
   Click **Contabilidad** to expand or collapse its submenus.
 - **Facturas**: sales and purchase invoices, with `Todas`/`Ventas`/`Compras`
-  filters and a detail card for the selected invoice.
+  filters and a detail card for the selected invoice. Selecting an invoice
+  replaces the empty state with its lines and totals.
 - **Terceros**: customers and suppliers with their closing balance.
 - **Activos**: fixed-asset register with cost, accumulated depreciation, net
   book value, useful life and next depreciation period. Selecting an asset
@@ -200,6 +204,12 @@ The window has a collapsible sidebar with this navigation:
 
 Use the `«` button to collapse the sidebar to an icon rail and `»` to expand it
 again. The active item is highlighted in blue.
+
+Every mutation confirms itself with a toast in the bottom-right corner
+(`Borrador guardado.`, `Comprobante posteado.`, `Cuenta creada.`) and repaints
+the affected tables in place. A view with nothing to show states the next step
+instead of leaving an empty table, and long descriptions are truncated inside
+their column so the amounts and statuses stay aligned.
 
 | Dashboard | Contabilidad · Comprobantes |
 | --- | --- |
@@ -219,8 +229,8 @@ again. The active item is highlighted in blue.
 
 ![Sidebar colapsado](docs/screenshots/dashboard-sidebar-colapsado.png)
 
-The screenshots are rendered from the native widget tree by Oskel's headless
-renderer; the SDL3/Skia window paints the same tree. They are not browser or
+The screenshots are rendered from the widget tree's display list, which is the
+same command stream the SDL3/Skia window paints. They are not browser or
 WebAssembly captures.
 
 The dashboard entry point is `src/econova/ui_main.oskl`, the only entry

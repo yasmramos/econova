@@ -44,6 +44,8 @@ let headerMuted = 0xFF94A3B8;
 
 var invoiceFilter = 0;
 var invoiceTable: any = nil;
+var invoiceBody: any = nil;
+var invoiceDetailPanel: any = nil;
 var invoiceDetailTitle: any = nil;
 var invoiceDetailMeta: any = nil;
 var invoiceDetailAmounts: any = nil;
@@ -72,6 +74,8 @@ var selectedAccountCode = "";
 var accountDetailTitle: any = nil;
 var accountDetailMeta: any = nil;
 var accountActionError: any = nil;
+var accountActions: any = nil;
+var accountButtons: array = [];
 var selectedEntryIndex = -1;
 var entryEditId = "";
 var entryEditDraft = false;
@@ -95,6 +99,7 @@ var assetDetailTitle: any = nil;
 var assetDetailMeta: any = nil;
 var assetDetailTable: any = nil;
 var selectedAssetIndex = -1;
+var toastStack: any = nil;
 var rootWindow: any = nil;
 var chartEnabled = true;
 var dataPath = "";
@@ -107,18 +112,60 @@ var tabContents: array = [];
 
 fn card(title: string, child: any): any {
   let value = ui.Card(title, child)
-  .withPadding(16)
+  .withPadding(18)
   .withRadius(12)
-  .withStyle(surface, border, ink, surface);
+  .withStyle(surface, border, ink, surface)
+  .withShadow(0x14000000, 8, 2);
   value.titleSize = 14;
-  value.titleHeight = 32;
+  value.titleHeight = 36;
+  value.titleInset = 18;
   return value;
+}
+
+fn detailRow(label: string, value: string, color: int): any {
+  return layout.FlexLayout(layout.Direction.ROW, [
+  ui.Text(label, 12).withColor(muted).withFlex(1, 1, -1),
+  ui.Text(value, 12).withColor(color),
+  ]).withGap(12).withAlign(layout.Align.CENTER);
+}
+
+fn caption(text: string, color: int): any {
+  return ui.Text(text, 11).withColor(color);
+}
+
+fn emptyState(title: string, message: string, action: any): any {
+  let state = ui.EmptyState(title, message, action)
+  .withTitleColor(ink)
+  .withMessageColor(muted)
+  .withGap(6);
+  state.children[0].size = 13;
+  state.children[1].size = 11;
+  return ui.Padding(24, state);
+}
+
+fn styledTable(columns: array, rows: array): any {
+  return ui.Table(columns, rows)
+  .withHeaderStyle(0xFFF1F5F9, 0xFF475569, 30)
+  .withStickyHeader(true);
 }
 
 fn wrapRow(gap: int, children: array): any {
   return layout.FlexLayout(layout.Direction.ROW, children)
   .withGap(gap)
   .withWrap(true);
+}
+
+fn secondaryButton(label: string, action: function): any {
+  let button = ui.Button(label, action);
+  button.size = 12;
+  button.withStates(0xFFE2E8F0, 0xFFCBD5E1, 0xFF94A3B8, ink);
+  return button;
+}
+
+fn modalActions(cancel: any, submit: any): any {
+  return layout.FlexLayout(layout.Direction.ROW, [cancel, submit])
+  .withGap(8)
+  .withJustify(layout.Justify.END);
 }
 
 fn primaryButton(label: string, action: function): any {
@@ -137,6 +184,25 @@ fn sectionHeader(text: string, action: any): any {
 
 fn amount(value: any): string {
   return money.formatCurrency(value, currency);
+}
+
+// Oskel 0.8.0 renders Table rows from `items`; assigning `rows` alone leaves
+// the table empty, so both fields move together.
+fn setRows(table: any, rows: array): void {
+  table.rows = rows;
+  table.items = rows;
+}
+
+fn tableHeight(count: int, rowHeight: int, maxHeight: int): int {
+  let needed = count * rowHeight + 44;
+  return needed > maxHeight ? maxHeight : needed;
+}
+
+fn truncate(text: string, limit: int): string {
+  if (len(text) <= limit) {
+    return text;
+  }
+  return text[0: limit - 3] + "...";
 }
 
 fn shortDate(value: string): string {
@@ -179,16 +245,16 @@ fn cashSeries(): array {
 }
 
 fn metric(title: string, value: any, note: string, color: int): any {
-  return card(title, ui.Column(4, [
-  ui.Text(amount(value), 20).withColor(ink),
-  ui.Text(note, 11).withColor(color),
-  ])).withSize(0, 112).withFlex(1, 1, 180);
+  return card(title, ui.Column(8, [
+  ui.Text(amount(value), 22).withColor(ink),
+  caption(note, color),
+  ])).withFlex(1, 1, 180);
 }
 
 fn resultItem(label: string, value: any, color: int): any {
-  return ui.Column(2, [
-  ui.Text(label, 11).withColor(muted),
-  ui.Text(amount(value), 20).withColor(color),
+  return ui.Column(4, [
+  caption(label, muted),
+  ui.Text(amount(value), 22).withColor(color),
   ]).withFlex(1, 1, 140);
 }
 
@@ -299,15 +365,23 @@ fn sidebarContent(): any {
   items[len(items)] = navButton(4);
   items[len(items)] = navButton(5);
   items[len(items)] = navButton(6);
-  let nav = layout.FlexLayout(layout.Direction.COLUMN, items).withGap(6);
-  let footer = ui.Text(sidebarCollapsed ? "0.8" : "Oskel 0.8.0", 10)
-  .withColor(headerMuted);
+  let nav = layout.FlexLayout(layout.Direction.COLUMN, items).withGap(4);
+  let sectionLabel = sidebarCollapsed
+  ? ui.Spacer(0)
+  : ui.Text("MENÚ", 10).withColor(0xFF64748B);
+  let footer = sidebarCollapsed
+  ? ui.Text("0.8", 10).withColor(headerMuted)
+  : ui.Column(4, [
+  ui.Divider().withColor(0xFF1E293B),
+  ui.Text("Oskel 0.8.0", 10).withColor(headerMuted),
+  ]);
   return layout.FlexLayout(layout.Direction.COLUMN, [
   top,
+  sectionLabel,
   nav,
   ui.Spacer(0).withFlex(1, 1, -1),
   footer,
-  ]).withGap(18);
+  ]).withGap(14);
 }
 
 fn sidebar(): any {
@@ -398,51 +472,90 @@ fn resultStrip(): any {
   money.isNegative(summary.result) ? danger : success),
   ];
   let content = layout.FlexLayout(layout.Direction.ROW, items)
-  .withGap(16)
-  .withWrap(true);
+  .withGap(24)
+  .withWrap(true)
+  .withAlign(layout.Align.CENTER);
   return card("Resultado del ejercicio", content);
 }
 
+fn shareBar(left: any, right: any, leftColor: int, rightColor: int): any {
+  var leftCents = money.toCents(left);
+  var rightCents = money.toCents(right);
+  if (leftCents < 0) {
+    leftCents = 0;
+  }
+  if (rightCents < 0) {
+    rightCents = 0;
+  }
+  if (leftCents + rightCents == 0) {
+    leftCents = 1;
+  }
+  let bar = layout.FlexLayout(layout.Direction.ROW, [
+  ui.Panel(leftColor, 3, ui.Spacer(8)).withSize(0, 8).withFlex(leftCents, 0, 0),
+  ui.Panel(rightColor, 3, ui.Spacer(8)).withSize(0, 8).withFlex(rightCents, 0, 0),
+  ]).withGap(0);
+  return ui.Column(0, [ui.Spacer(8), bar]);
+}
+
 fn vatCard(): any {
-  return card("IVA del período", ui.Column(6, [
-  wrapRow(8, [
-  ui.Text("IVA débito fiscal", 12).withColor(muted),
-  ui.Text(amount(vat.vatDebitBook), 12).withColor(danger),
-  ]),
-  wrapRow(8, [
-  ui.Text("IVA crédito fiscal", 12).withColor(muted),
-  ui.Text(amount(vat.vatCreditBook), 12).withColor(success),
-  ]),
+  let total = layout.FlexLayout(layout.Direction.ROW, [
+  ui.Text("Saldo a pagar", 13).withColor(ink).withFlex(1, 1, -1),
+  ui.Text(amount(vat.vatPayable), 17).withColor(accent),
+  ]).withGap(12).withAlign(layout.Align.CENTER);
+  return card("IVA del período", ui.Column(10, [
+  detailRow("IVA débito fiscal", amount(vat.vatDebitBook), danger),
+  detailRow("IVA crédito fiscal", amount(vat.vatCreditBook), success),
+  shareBar(vat.vatDebitBook, vat.vatCreditBook, danger, success),
   ui.Divider().withColor(border),
-  wrapRow(8, [
-  ui.Text("Saldo a pagar", 13).withColor(ink),
-  ui.Text(amount(vat.vatPayable), 15).withColor(accent),
-  ]),
-  ui.Text(str(vat.sales) + " ventas · " + str(vat.purchases) + " compras",
-  11).withColor(muted),
+  total,
+  caption(str(vat.sales) + " ventas · " + str(vat.purchases) + " compras",
+  muted),
   ]));
 }
 
 fn positionCard(): any {
-  return card("Posición patrimonial", ui.Column(6, [
-  wrapRow(8, [
-  ui.Text("Activo", 12).withColor(muted),
-  ui.Text(amount(position.totalAssets), 12).withColor(ink),
-  ]),
-  wrapRow(8, [
-  ui.Text("Pasivo", 12).withColor(muted),
-  ui.Text(amount(position.totalLiabilities), 12).withColor(ink),
-  ]),
-  wrapRow(8, [
-  ui.Text("Patrimonio + resultado", 12).withColor(muted),
-  ui.Text(amount(position.totalEquityWithResult), 12).withColor(ink),
-  ]),
-  ui.Badge(position.balanced ? "Cuadra" : "Descuadre")
+  let badge = ui.Badge(position.balanced ? "Cuadra" : "Descuadre")
   .withStyle(position.balanced ? 0xFFDCFCE7 : 0xFFFEE2E2,
   position.balanced ? success : danger)
   .withSize(11)
-  .withPadding(8, 4),
+  .withPadding(8, 4);
+  let note = caption(position.balanced
+  ? "Activo = pasivo + patrimonio"
+  : "El balance no cuadra: revise los asientos", muted);
+  return card("Posición patrimonial", ui.Column(8, [
+  detailRow("Activo", amount(position.totalAssets), ink),
+  detailRow("Pasivo", amount(position.totalLiabilities), ink),
+  detailRow("Patrimonio + resultado",
+  amount(position.totalEquityWithResult), ink),
+  ui.Divider().withColor(border),
+  wrapRow(10, [badge, note]),
   ]));
+}
+
+fn cashRange(): array {
+  let points = cashSeries();
+  if (len(points) == 0) {
+    return [0, 0];
+  }
+  var lowest = points[0];
+  var highest = points[0];
+  for point in points {
+    if (point < lowest) {
+      lowest = point;
+    }
+    if (point > highest) {
+      highest = point;
+    }
+  }
+  return [lowest, highest];
+}
+
+fn chartStats(): any {
+  let bounds = cashRange();
+  return layout.FlexLayout(layout.Direction.ROW, [
+  detailRow("Mínimo del período", amount(money.fromCents(bounds[0])), ink),
+  detailRow("Máximo del período", amount(money.fromCents(bounds[1])), ink),
+  ]).withGap(24).withWrap(true).withAlign(layout.Align.CENTER);
 }
 
 fn cashChart(): any {
@@ -466,29 +579,69 @@ fn cashChart(): any {
   .withLastPoint(true);
 }
 
+fn recentRows(): array {
+  let rows = [];
+  var index = len(journalEntries) - 1;
+  let last = index - 4;
+  while (index >= 0 && index >= last) {
+    let entry = journalEntries[index];
+    rows[len(rows)] = [
+    shortDate(entry.date),
+    truncate(entry.description, 34),
+    amount(journal.totalDebit(entry)),
+    journalEntryStatus(entry),
+    ];
+    index = index - 1;
+  }
+  return rows;
+}
+
+fn recentCard(): any {
+  let rows = recentRows();
+  let body = len(rows) == 0
+  ? emptyState("Sin movimientos",
+  "Registre el primer comprobante para ver la actividad.", nil)
+  : ui.Table(["Fecha", "Descripción", "Importe", "Estado"], rows)
+  .withColumnWeights([1, 4, 2, 2])
+  .withAlignments(["left", "left", "right", "center"])
+  .withSize(11)
+  .withRowHeight(26)
+  .withHeaderStyle(0xFFF1F5F9, 0xFF475569, 30);
+  return card("Actividad reciente", ui.Column(10, [
+  sectionHeader("Últimos comprobantes del libro diario.",
+  primaryButton("Ver diario", () => selectTab(1))),
+  body,
+  ]));
+}
+
 fn summaryTab(includeChart: bool): any {
   let chartContent = includeChart
-  ? ui.Column(8, [
+  ? ui.Column(12, [
   cashChart(),
   wrapRow(24, [
-  ui.Text("Caja " + amount(summary.cash), 11).withColor(muted),
-  ui.Text("Banco " + amount(summary.bank), 11).withColor(muted),
+  caption("Caja " + amount(summary.cash), muted),
+  caption("Banco " + amount(summary.bank), muted),
   ui.Text("Disponible " + amount(summary.available), 11).withColor(ink),
   ]),
+  ui.Divider().withColor(border),
+  chartStats(),
   ])
   : ui.Column(8, [
   ui.Text("Saldo disponible " + amount(summary.available), 16)
   .withColor(ink),
-  ui.Text("Caja " + amount(summary.cash), 11).withColor(muted),
-  ui.Text("Banco " + amount(summary.bank), 11).withColor(muted),
+  caption("Caja " + amount(summary.cash), muted),
+  caption("Banco " + amount(summary.bank), muted),
   ]);
   let chart = card("Tesorería · enero 2026", chartContent);
-  let right = ui.Column(12, [vatCard(), positionCard()]);
-  let content = layout.FlexLayout(layout.Direction.ROW, [
-  chart.withFlex(2, 1, 220),
-  right.withFlex(1, 1, 240),
+  let top = layout.FlexLayout(layout.Direction.ROW, [
+  chart.withFlex(2, 1, 320),
+  vatCard().withFlex(1, 1, 240),
   ]).withGap(16).withWrap(true);
-  return ui.Column(16, [kpis(), resultStrip(), content]);
+  let bottom = layout.FlexLayout(layout.Direction.ROW, [
+  positionCard().withFlex(1, 1, 300),
+  recentCard().withFlex(2, 1, 320),
+  ]).withGap(16).withWrap(true);
+  return ui.Column(16, [kpis(), resultStrip(), top, bottom]);
 }
 
 fn setDataPath(path: string): void {
@@ -498,6 +651,12 @@ fn setDataPath(path: string): void {
 fn persistMutation(): void {
   if (len(dataPath) > 0) {
     persistence.save(book, dataPath);
+  }
+}
+
+fn notify(message: string, kind: string): void {
+  if (toastStack != nil) {
+    _ = toastStack.push(message, kind, 4000);
   }
 }
 
@@ -626,6 +785,8 @@ fn saveAccountForm(): void {
     ledger.addAccount(book, accounts.createWithSide(code, name, accountType,
     side, accountPostable.checked));
   }
+  notify(len(accountEditCode) > 0 ? "Cuenta actualizada." : "Cuenta creada.",
+  "success");
   persistMutation();
   selectedAccountCode = len(accountEditCode) > 0 ? accountEditCode : code;
   closeAccountForm();
@@ -685,6 +846,7 @@ fn deleteSelectedAccount(): void {
   }
   book.byCode = byCode;
   selectedAccountCode = "";
+  notify("Cuenta eliminada.", "success");
   persistMutation();
   refreshAfterMutation(2);
 }
@@ -800,6 +962,7 @@ fn postSelectedEntry(): void {
     return;
   }
   _ = ledger.postEntry(book, entry.id);
+  notify("Comprobante posteado.", "success");
   persistMutation();
   selectedEntryIndex = -1;
   refreshAfterMutation(1);
@@ -818,6 +981,7 @@ fn deleteSelectedDraft(): void {
     return;
   }
   ledger.deleteDraft(book, entry.id);
+  notify("Borrador eliminado.", "success");
   persistMutation();
   selectedEntryIndex = -1;
   refreshAfterMutation(1);
@@ -841,6 +1005,7 @@ fn voidSelectedEntry(): void {
     return;
   }
   _ = ledger.voidEntry(book, entry.id);
+  notify("Comprobante anulado.", "success");
   persistMutation();
   selectedEntryIndex = -1;
   refreshAfterMutation(1);
@@ -915,9 +1080,20 @@ fn saveEntryForm(): void {
   } else {
     _ = ledger.saveDraft(book, entry);
   }
+  notify(entryEditIdMessage(), "success");
   persistMutation();
   closeEntryForm();
   refreshAfterMutation(1);
+}
+
+fn entryEditIdMessage(): string {
+  if (len(entryEditId) == 0) {
+    return "Borrador guardado.";
+  }
+  if (entryEditDraft) {
+    return "Borrador actualizado.";
+  }
+  return "Corrección registrada.";
 }
 
 fn refreshAfterMutation(tab: int): void {
@@ -946,7 +1122,7 @@ fn buildAccountModal(): any {
   accountPostable = ui.Checkbox("Imputable (recibe movimientos)", true,
   (checked: bool) => nil);
   accountErrorText = ui.Text("", 11).withColor(danger).withWrap();
-  let cancel = ui.Button("Cancelar", () => closeAccountForm());
+  let cancel = secondaryButton("Cancelar", () => closeAccountForm());
   let save = primaryButton("Guardar cuenta", () => saveAccountForm());
   let modal = ui.Modal("Nueva cuenta", ui.Column(10, [
   ui.FormField("Código", accountCodeField),
@@ -955,7 +1131,7 @@ fn buildAccountModal(): any {
   ui.FormField("Naturaleza", accountSideSelect),
   accountPostable,
   accountErrorText,
-  wrapRow(8, [cancel, save]),
+  modalActions(cancel, save),
   ]), 500, 460, () => closeAccountForm());
   modal.hide();
   return modal;
@@ -974,7 +1150,7 @@ fn buildEntryModal(): any {
   (index: int) => nil);
   entryAmountField = ui.TextField("", "0,00", (value: string) => nil);
   entryErrorText = ui.Text("", 11).withColor(danger).withWrap();
-  let cancel = ui.Button("Cancelar", () => closeEntryForm());
+  let cancel = secondaryButton("Cancelar", () => closeEntryForm());
   entrySubmitButton = primaryButton("Guardar borrador", () => saveEntryForm());
   let modal = ui.Modal("Nuevo comprobante", ui.Column(10, [
   ui.FormField("Fecha", entryDateField),
@@ -984,7 +1160,7 @@ fn buildEntryModal(): any {
   ui.FormField("Cuenta acreedora", entryCreditSelect),
   ui.FormField("Importe", entryAmountField),
   entryErrorText,
-  wrapRow(8, [cancel, entrySubmitButton]),
+  modalActions(cancel, entrySubmitButton),
   ]), 520, 580, () => closeEntryForm());
   modal.hide();
   return modal;
@@ -1004,7 +1180,7 @@ fn journalVoucherLabel(entry: any): string {
   if (entry.number != nil && int(entry.number) > 0) {
     return "#" + str(int(entry.number)).padStart(6, "0");
   }
-  return entry.id;
+  return "Sin número";
 }
 
 fn journalRows(): array {
@@ -1013,7 +1189,7 @@ fn journalRows(): array {
     rows[len(rows)] = [
     shortDate(entry.date),
     journalVoucherLabel(entry),
-    entry.description,
+    truncate(entry.description, 40),
     journal.typeName(entry.type),
     amount(journal.totalDebit(entry)),
     journalEntryStatus(entry),
@@ -1048,7 +1224,7 @@ fn showJournalEntry(index: int): void {
   journalDetailMeta.content = longDate(entry.date) + " · " + entry.description
   + (len(entry.reference) == 0 ? "" : " · " + entry.reference)
   + " · " + journalEntryStatus(entry);
-  journalDetailTable.rows = journalLineRows(entry);
+  setRows(journalDetailTable, journalLineRows(entry));
   journalActionError.content = "";
   if (entry.voided == true) {
     journalActions.children = [];
@@ -1066,12 +1242,12 @@ fn journalTab(): any {
   .withColor(muted)
   .withWrap();
   journalActionError = ui.Text("", 11).withColor(danger).withWrap();
-  journalDetailTable = ui.Table(
+  journalDetailTable = styledTable(
   ["Cuenta", "Debe", "Haber", "Tercero", "Documento"], [])
   .withColumnWeights([3, 1, 1, 1, 1])
   .withAlignments(["left", "right", "right", "left", "left"])
   .withRowHeight(24);
-  journalTable = ui.Table(
+  journalTable = styledTable(
   ["Fecha", "Comprobante", "Descripción", "Tipo", "Importe", "Estado"],
   journalRows())
   .withSelectable((index: int) => showJournalEntry(index))
@@ -1094,12 +1270,16 @@ fn journalTab(): any {
   journalActions,
   journalDetailTable,
   ])).withRadius(8);
-  return card("Comprobantes de Operaciones", ui.Column(10, [
-  sectionHeader("Borradores y asientos posteados en el libro diario.",
-  primaryButton("+ Nuevo comprobante", () => openEntryForm())),
-  ui.Scroll(300, journalTable),
-  detail,
-  ]));
+  let header = sectionHeader("Borradores y asientos posteados en el libro diario.",
+  primaryButton("+ Nuevo comprobante", () => openEntryForm()));
+  if (len(journalEntries) == 0) {
+    return card("Comprobantes de Operaciones", ui.Column(10, [header,
+    emptyState("Sin comprobantes",
+    "Registre el primer comprobante para verlo aquí.", nil)]));
+  }
+  return card("Comprobantes de Operaciones", ui.Column(10, [header,
+  ui.Scroll(tableHeight(len(journalEntries), 24, 300),
+  journalTable), detail]));
 }
 
 fn historyRows(): array {
@@ -1108,7 +1288,7 @@ fn historyRows(): array {
     rows[len(rows)] = [
     shortDate(entry.date),
     journalVoucherLabel(entry),
-    entry.description,
+    truncate(entry.description, 40),
     journal.typeName(entry.type),
     amount(journal.totalDebit(entry)),
     journalEntryStatus(entry),
@@ -1128,7 +1308,7 @@ fn showHistoryEntry(index: int): void {
   historyDetailMeta.content = longDate(entry.date) + " · " + entry.description
   + (len(entry.reference) == 0 ? "" : " · " + entry.reference)
   + " · " + journalEntryStatus(entry);
-  historyDetailTable.rows = journalLineRows(entry);
+  setRows(historyDetailTable, journalLineRows(entry));
 }
 
 fn historyTab(): any {
@@ -1137,12 +1317,12 @@ fn historyTab(): any {
   historyDetailMeta = ui.Text("Haga clic en una fila para ver sus líneas.", 11)
   .withColor(muted)
   .withWrap();
-  historyDetailTable = ui.Table(
+  historyDetailTable = styledTable(
   ["Cuenta", "Debe", "Haber", "Tercero", "Documento"], [])
   .withColumnWeights([3, 1, 1, 1, 1])
   .withAlignments(["left", "right", "right", "left", "left"])
   .withRowHeight(24);
-  historyTable = ui.Table(
+  historyTable = styledTable(
   ["Fecha", "Comprobante", "Descripción", "Tipo", "Importe", "Estado"],
   historyRows())
   .withSelectable((index: int) => showHistoryEntry(index))
@@ -1155,13 +1335,17 @@ fn historyTab(): any {
   historyDetailMeta,
   historyDetailTable,
   ])).withRadius(8);
-  return card("Fichero histórico", ui.Column(10, [
-  sectionHeader("Comprobantes posteados de " + historyLabel
+  let header = sectionHeader("Comprobantes posteados de " + historyLabel
   + " · Últimos tres ejercicios.", primaryButton("Ver diario",
-  () => selectTab(1))),
-  ui.Scroll(300, historyTable),
-  detail,
-  ]));
+  () => selectTab(1)));
+  if (len(historyEntries) == 0) {
+    return card("Fichero histórico", ui.Column(10, [header,
+    emptyState("Sin comprobantes en el período",
+    "El fichero histórico no tiene asientos en " + historyLabel + ".", nil)]));
+  }
+  return card("Fichero histórico", ui.Column(10, [header,
+  ui.Scroll(tableHeight(len(historyEntries), 24, 300),
+  historyTable), detail]));
 }
 
 fn assetRows(): array {
@@ -1170,7 +1354,7 @@ fn assetRows(): array {
     let next = assets.nextPeriod(asset);
     rows[len(rows)] = [
     asset.code,
-    asset.name,
+    truncate(asset.name, 30),
     longDate(asset.date),
     amount(asset.cost),
     amount(assets.accumulated(asset)),
@@ -1206,7 +1390,7 @@ fn showAsset(index: int): void {
   + " · Depreciación " + amount(assets.accumulated(asset))
   + " · Valor neto " + amount(assets.bookValue(asset))
   + " · Vida " + str(asset.lifeMonths) + " meses";
-  assetDetailTable.rows = assetScheduleRows(asset);
+  setRows(assetDetailTable, assetScheduleRows(asset));
 }
 
 fn assetsTab(): any {
@@ -1214,12 +1398,12 @@ fn assetsTab(): any {
   assetDetailMeta = ui.Text("Haga clic en una fila para ver su plan de depreciación.", 11)
   .withColor(muted)
   .withWrap();
-  assetDetailTable = ui.Table(
+  assetDetailTable = styledTable(
   ["Período", "Fecha", "Importe", "Estado"], [])
   .withColumnWeights([1, 1, 1, 1])
   .withAlignments(["left", "left", "right", "center"])
   .withRowHeight(24);
-  assetTable = ui.Table(
+  assetTable = styledTable(
   ["Código", "Activo", "Fecha", "Costo", "Depreciación", "Valor neto", "Vida", "Próximo"],
   assetRows())
   .withSelectable((index: int) => showAsset(index))
@@ -1232,11 +1416,15 @@ fn assetsTab(): any {
   assetDetailMeta,
   assetDetailTable,
   ])).withRadius(8);
+  if (len(assetData) == 0) {
+    return card("Activos fijos", emptyState("Sin activos fijos",
+    "Registre un activo para ver su plan de depreciación.", nil));
+  }
   return card("Activos fijos", ui.Column(10, [
-  ui.Text("Costo " + amount(assetSummary.cost)
+  caption("Costo " + amount(assetSummary.cost)
   + " · Depreciación " + amount(assetSummary.accumulated)
-  + " · Valor neto " + amount(assetSummary.bookValue), 11).withColor(muted),
-  ui.Scroll(300, assetTable),
+  + " · Valor neto " + amount(assetSummary.bookValue), muted),
+  ui.Scroll(tableHeight(len(assetData), 24, 300), assetTable),
   detail,
   ]));
 }
@@ -1270,6 +1458,13 @@ fn accountTypeSummary(): string {
   + " · Gasto " + str(counts[4]);
 }
 
+fn accountActionRow(): array {
+  if (len(selectedAccountCode) == 0) {
+    return [];
+  }
+  return accountButtons;
+}
+
 fn showAccount(index: int): void {
   if (index < 0 || index >= len(book.accounts)) {
     return;
@@ -1282,6 +1477,9 @@ fn showAccount(index: int): void {
   + (account.postable ? "Imputable" : "Agrupadora") + " · "
   + amount(naturalBalance(account));
   accountActionError.content = "";
+  if (accountActions != nil) {
+    accountActions.children = accountActionRow();
+  }
 }
 
 fn restoreAccountSelection(): void {
@@ -1304,7 +1502,7 @@ fn accountsTab(): any {
   accountDetailMeta = ui.Text("Haga clic en una fila para ver y editar la cuenta.",
   11).withColor(muted).withWrap();
   accountActionError = ui.Text("", 11).withColor(danger).withWrap();
-  let table = ui.Table(
+  let table = styledTable(
   ["Código", "Cuenta", "Tipo", "Naturaleza", "Saldo"], accountRows())
   .withSelectable((index: int) => showAccount(index))
   .withColumnWeights([1, 4, 2, 2, 2])
@@ -1312,23 +1510,33 @@ fn accountsTab(): any {
   .withSize(11)
   .withRowHeight(24);
   let edit = ui.Button("Editar", () => openAccountEdit(selectedAccountCode));
+  edit.size = 12;
   let remove = ui.Button("Eliminar", () => deleteSelectedAccount())
   .withStates(danger, 0xFF991B1B, 0xFF7F1D1D, surface);
-  let detail = ui.Panel(surfaceAlt, 12, ui.Column(4, [
+  remove.size = 12;
+  let actions = wrapRow(8, []);
+  let detail = ui.Panel(surfaceAlt, 12, ui.Column(6, [
   accountDetailTitle,
   accountDetailMeta,
   accountActionError,
-  wrapRow(8, [edit, remove]),
+  actions,
   ])).withRadius(8);
-  let content = ui.Column(10, [
-  sectionHeader("Plan de cuentas del ejercicio, ordenado por código.",
-  primaryButton("+ Nueva cuenta", () => openAccountForm())),
-  ui.Text(accountTypeSummary(), 11).withColor(accent),
-  ui.Scroll(330, table),
-  detail,
-  ]);
+  accountActions = actions;
+  accountButtons = [edit, remove];
+  let header = sectionHeader("Plan de cuentas del ejercicio, ordenado por código.",
+  primaryButton("+ Nueva cuenta", () => openAccountForm()));
   restoreAccountSelection();
-  return card("Clasificador de Cuentas", content);
+  if (len(book.accounts) == 0) {
+    return card("Clasificador de Cuentas", ui.Column(10, [header,
+    emptyState("Sin cuentas", "Cree la primera cuenta del plan de cuentas.",
+    nil)]));
+  }
+  return card("Clasificador de Cuentas", ui.Column(10, [
+  header,
+  ui.Text(accountTypeSummary(), 11).withColor(accent),
+  ui.Scroll(tableHeight(len(book.accounts), 24, 330), table),
+  detail,
+  ]));
 }
 
 fn invoiceRows(kind: int): array {
@@ -1385,11 +1593,27 @@ fn showInvoice(index: int): void {
   + "   IVA " + amount(invoice.tax) + "   Total " + amount(invoice.total);
 }
 
+fn invoiceFilterMessage(kind: int): string {
+  if (kind == 1) {
+    return "No hay facturas de venta registradas.";
+  }
+  if (kind == 2) {
+    return "No hay facturas de compra registradas.";
+  }
+  return "Todavía no hay facturas registradas.";
+}
+
 fn setInvoiceFilter(kind: int): void {
   invoiceFilter = kind;
   if (invoiceTable != nil) {
-    invoiceTable.rows = invoiceRows(kind);
+    let rows = invoiceRows(kind);
+    setRows(invoiceTable, rows);
     invoiceTable.selected = -1;
+    if (invoiceBody != nil) {
+      invoiceBody.children = [len(rows) == 0
+      ? emptyState("Sin facturas", invoiceFilterMessage(kind), nil)
+      : invoiceDetailPanel];
+    }
   }
   clearInvoiceDetail();
 }
@@ -1411,7 +1635,7 @@ fn invoicesTab(): any {
   .withColor(muted)
   .withWrap();
   invoiceDetailAmounts = ui.Text("", 12).withColor(ink).withWrap();
-  invoiceTable = ui.Table(
+  invoiceTable = styledTable(
   ["Factura", "Tipo", "Tercero", "Fecha", "Total", "Estado"],
   invoiceRows(0))
   .withSelectable((index: int) => showInvoice(index))
@@ -1428,7 +1652,16 @@ fn invoicesTab(): any {
   invoiceDetailMeta,
   invoiceDetailAmounts,
   ])).withRadius(8);
-  return card("Facturas", ui.Column(10, [filter, invoiceTable, detail]));
+  invoiceDetailPanel = ui.Column(10, [ui.Scroll(tableHeight(len(invoiceRows(invoiceFilter)), 26, 260),
+  invoiceTable), detail]);
+  invoiceBody = ui.Column(0, [len(invoiceRows(0)) == 0
+  ? emptyState("Sin facturas", invoiceFilterMessage(0), nil)
+  : invoiceDetailPanel]);
+  return card("Facturas", ui.Column(10, [
+  caption("Facturas de venta y compra del período.", muted),
+  filter,
+  invoiceBody,
+  ]));
 }
 
 fn partyRows(): array {
@@ -1448,14 +1681,39 @@ fn partyRows(): array {
   return rows;
 }
 
+fn partySummary(): string {
+  var customers = 0;
+  var suppliers = 0;
+  var receivable = money.zero();
+  var payable = money.zero();
+  for value in partyData {
+    let balance = ledger.partyBalance(book, value.id, "");
+    if (value.type == parties.PartyType.Supplier) {
+      suppliers = suppliers + 1;
+      payable = money.add(payable, money.negate(balance));
+    } else {
+      customers = customers + 1;
+      receivable = money.add(receivable, balance);
+    }
+  }
+  return str(customers) + " clientes · " + str(suppliers) + " proveedores · "
+  + "Por cobrar " + amount(receivable) + " · Por pagar " + amount(payable);
+}
+
 fn partiesTab(): any {
-  let table = ui.Table(["Código", "Tercero", "Tipo", "Saldo"], partyRows())
+  if (len(partyData) == 0) {
+    return card("Terceros", emptyState("Sin terceros",
+    "Registre clientes y proveedores para ver sus saldos.", nil));
+  }
+  let table = styledTable(["Código", "Tercero", "Tipo", "Saldo"],
+  partyRows())
   .withColumnWeights([1, 2, 1, 1])
   .withAlignments(["left", "left", "left", "right"])
   .withRowHeight(28);
-  return card("Terceros", ui.Column(8, [
-  ui.Text("Saldos al cierre del período.", 11).withColor(muted),
-  table,
+  return card("Terceros", ui.Column(10, [
+  caption("Saldos al cierre del período.", muted),
+  ui.Text(partySummary(), 11).withColor(accent),
+  ui.Scroll(tableHeight(len(partyData), 28, 320), table),
   ]));
 }
 
@@ -1509,7 +1767,12 @@ fn buildDashboard(source: any, includeChart: bool, initialTab: int): any {
   .withAlign(layout.Align.STRETCH);
   let window = ui.Window("Econova · Panel contable", WIDTH, HEIGHT,
   ui.Panel(background, 0, main)).withResponsive();
-  _ = window.withOverlay(ui.Overlay([accountModal, entryModal]), 0, 0);
+  toastStack = ui.ToastStack(3)
+  .withPlacement("bottom-right")
+  .withWidth(320)
+  .withMargin(20);
+  _ = window.withOverlay(ui.Overlay([accountModal, entryModal, toastStack]),
+  0, 0);
   rootWindow = window;
   return window;
 }
