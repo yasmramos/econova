@@ -48,7 +48,8 @@ src/econova/invoices.oskl     sales/purchase invoices, VAT, payments, reversals
 src/econova/assets.oskl       fixed assets, straight-line depreciation and schedules
 src/econova/reports.oskl      Spanish text reports
 src/econova/history.oskl      three-year historical file
-src/econova/persistence.oskl  JSON and CSV persistence
+src/econova/persistence.oskl  JSON document and CSV interchange
+src/econova/store.oskl        SQLite schema, load/save and the JSON bridge
 src/econova/demo.oskl         reproducible demo ledger
 src/econova/dashboard_view.oskl  native dashboard widget tree and actions
 src/econova/ui_main.oskl      native SDL3/Skia dashboard entry point
@@ -119,8 +120,11 @@ point.
   `double` for monetary amounts. Invoice quantities use three decimals.
 - Every journal entry must balance, use postable accounts and respect closed
   periods. Do not bypass `journal.validate` or `ledger.register`.
-- Persisted JSON keys and enum-like values are English. Amounts are stored as
-  decimal text. The schema is documented in `README.md`.
+- The book lives in SQLite (`store.oskl`); the JSON document from
+  `persistence.toJson` is canonical and `store` is its relational encoding, so
+  entity parsing stays in one place. Persisted keys and enum-like values are
+  English and amounts are decimal text in both formats. The schema is
+  documented in `README.md` and ADR 0005.
 - New internal status or type values need a Spanish mapping function and tests.
 - Add comments only for non-obvious invariants, workarounds or accounting
   rules. Do not narrate the code or the change history.
@@ -129,8 +133,9 @@ point.
 - Keep module boundaries: `money` and `journal` know nothing about invoices,
   assets or the dashboard; `ledger` only knows accounts, parties and entries;
   `invoices` and `assets` compose entries; `reports` only reads the book;
-  `dashboard_view` builds the widget tree; `ui_main` is the only entry point
-  and the only layer that opens a window.
+  `dashboard_view` builds the widget tree; `store` only encodes the document
+  `persistence` produces; `ui_main` is the only entry point and the only layer
+  that opens a window.
 
 ## Change workflow
 

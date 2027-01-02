@@ -10,6 +10,7 @@ import std.ui.window as ui_window;
 import econova.dashboard_view as dashboard;
 import econova.demo as demo;
 import econova.persistence as persistence;
+import econova.store as store;
 
 fn tabIndex(name: string): int {
   if (name == "comprobantes" || name == "contabilidad") {
@@ -38,6 +39,7 @@ let argv = args();
 var frames = 0;
 var tab = 0;
 var dataPath = "";
+var dbPath = "";
 var dump = false;
 var index = 0;
 while (index < len(argv)) {
@@ -50,6 +52,9 @@ while (index < len(argv)) {
   } else if (argv[index] == "--datos" && index + 1 < len(argv)) {
     dataPath = argv[index + 1];
     index = index + 2;
+  } else if (argv[index] == "--db" && index + 1 < len(argv)) {
+    dbPath = argv[index + 1];
+    index = index + 2;
   } else if (argv[index] == "--dump") {
     dump = true;
     index = index + 1;
@@ -58,8 +63,22 @@ while (index < len(argv)) {
   }
 }
 
-let book = dataPath == "" ? demo.book() : persistence.load(dataPath);
+var book = demo.book();
+var created = false;
+if (len(dbPath) > 0) {
+  created = !store.exists(dbPath);
+  book = created ? demo.book() : store.load(dbPath);
+} else if (len(dataPath) > 0) {
+  book = persistence.load(dataPath);
+}
 dashboard.setDataPath(dataPath);
+dashboard.setDbPath(dbPath);
+if (created) {
+  store.save(book, dbPath);
+}
+if (!dump && len(dbPath) > 0) {
+  print("econova ui: " + (created ? "created " : "opened ") + dbPath);
+}
 let root = dashboard.buildDashboard(book, true, tab);
 if (dump) {
   ui.layout(root, dashboard.WIDTH, dashboard.HEIGHT);

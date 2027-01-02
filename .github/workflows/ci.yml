@@ -26,11 +26,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install system dependencies
-        # The Oskel 0.8.0 toolchain links libpq for std.database; patchelf sets
-        # the bundled runtime rpath.
+        # The Oskel 0.8.0 toolchain links libpq for std.database and libsqlite3
+        # for the SQLite store; patchelf sets the bundled runtime rpath.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpq5 patchelf
+          sudo apt-get install -y libpq5 libsqlite3-0 patchelf
 
       - name: Install Oskel ${{ env.OSKEL_VERSION }}
         shell: bash
@@ -58,7 +58,7 @@ jobs:
         run: oskelp test
 
       - name: Build native UI
-        run: oskel build src/econova/ui_main.oskl --mode hosted -o econova
+        run: oskel build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova
 
       - name: Verify VM/native display-list parity
         run: |
@@ -75,10 +75,18 @@ jobs:
           cp "$HOME/.oskel/lib/oskel/ui/libSDL3.so.0" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/libskia_shim.so" dist/lib/
           cp "$HOME/.oskel/lib/oskel/ui/liboskel_webview.so" dist/lib/
+          cp "$(ldd econova | awk '/libsqlite3/ {print $3}')" dist/lib/
           patchelf --set-rpath '$ORIGIN/lib' dist/econova
           cp README.md LICENSE dist/
           dist/econova --dump > dump-packaged.json
           diff -u dump-vm.json dump-packaged.json
+
+      - name: Upload reference display list
+        uses: actions/upload-artifact@v4
+        with:
+          name: dump-reference
+          path: dump-vm.json
+          if-no-files-found: error
 
       - name: Upload native binary
         uses: actions/upload-artifact@v4
@@ -90,6 +98,9 @@ jobs:
   windows:
     name: Windows native build
     runs-on: windows-latest
+    # The reference display list comes from the Linux job: the Windows
+    # interpreter has no SQLite driver, so the VM cannot run the dashboard there.
+    needs: test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -113,20 +124,47 @@ jobs:
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
+      - name: Install SQLite for the hosted driver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The Windows toolchain ships no sqlite3 import library, so take the
+          # official DLL and generate one from its .def file.
+          $zip = Join-Path $env:RUNNER_TEMP 'sqlite-dll.zip'
+          Invoke-WebRequest -Uri 'https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip' -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '7a33322371a02704554eace07eeb93d05f424533bd58ca4208c982d944e5e046') { throw "checksum mismatch for sqlite-dll.zip" }
+          $dir = Join-Path $env:RUNNER_TEMP 'sqlite'
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          lib /def:"$dir\sqlite3.def" /machine:x64 /out:"$dir\sqlite3.lib"
+          if ($LASTEXITCODE -ne 0) { throw "lib.exe failed with exit code $LASTEXITCODE" }
+          Add-Content -Path $env:GITHUB_ENV -Value "SQLITE_DIR=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "LIB=$($env:LIB);$dir"
+          # The Windows interpreter resolves the driver next to itself.
+          Copy-Item (Join-Path $dir 'sqlite3.dll') (Join-Path $env:USERPROFILE '.oskel\bin') -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
+
       - name: Build native UI
         shell: bash
         env:
           CC: cl
-        run: oskel build src/econova/ui_main.oskl --mode hosted -o econova.exe
+        run: oskel build src/econova/ui_main.oskl --mode hosted --link-lib sqlite3 -o econova.exe
 
-      - name: Verify VM/native display-list parity
+      - name: Download the reference display list
+        uses: actions/download-artifact@v4
+        with:
+          name: dump-reference
+          path: reference
+
+      - name: Verify native display-list parity
         shell: bash
         run: |
           set -euo pipefail
-          # The Windows CRT opens the VM's stdout in text mode (CRLF) while the
-          # native runtime switches to binary (LF); compare the lines, not the
-          # line endings.
-          oskel src/econova/ui_main.oskl --dump > dump-vm.json
+          # Compare against the Linux VM reference: the Windows interpreter
+          # cannot host the SQLite driver. The Windows CRT opens stdout in text
+          # mode (CRLF) while the native runtime switches to binary (LF), so
+          # compare the lines, not the line endings.
+          cp reference/dump-vm.json dump-vm.json
           ./econova.exe --dump > dump-native.json
           diff -u --strip-trailing-cr dump-vm.json dump-native.json
 
@@ -136,6 +174,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item econova.exe, SDL3.dll, skia_shim.dll, oskel_webview.dll, README.md, LICENSE dist/
+          # The SQLite driver is a host library; ship the DLL next to the exe.
+          Copy-Item (Join-Path $env:SQLITE_DIR 'sqlite3.dll') dist/
 
       - name: Verify packaged artifact
         shell: bash

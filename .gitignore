@@ -21,3 +21,6 @@ econova-*.sha256
 SDL3.dll
 skia_shim.dll
 oskel_webview.dll
+data/*.db
+data/*.db-wal
+data/*.db-shm

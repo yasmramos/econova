@@ -156,6 +156,11 @@ fn save(book: map, filePath: string): void {
   writeText(filePath, json.stringify(toJson(book), 2) + "\n");
 }
 
+/** Rebuilds a book from the document shape `toJson` produces. */
+fn bookFromJson(data: any): map {
+  return _bookFromJson(data);
+}
+
 fn load(filePath: string): map {
   if (!exists(filePath)) {
     panic("persistencia: no hay libro en '" + filePath + "'; ejecute 'econova iniciar'");

@@ -1,0 +1,150 @@
+import std.fs as fs;
+import std.fs.dir as dir;
+import std.json;
+import econova.store as store;
+import econova.demo as demo;
+import econova.persistence as persistence;
+import econova.assets as assets;
+import econova.ledger as ledger;
+import econova.money as money;
+
+let jsonPath = "/tmp/econova-store-book.json";
+let dbPath = "/tmp/econova-store/book.db";
+
+if (fs.exists(dbPath)) {
+  dir.remove(dbPath);
+}
+if (fs.exists(jsonPath)) {
+  dir.remove(jsonPath);
+}
+if (fs.exists("/tmp/econova-store/imported.db")) {
+  dir.remove("/tmp/econova-store/imported.db");
+}
+
+let book = demo.book();
+let expected = persistence.toJson(book);
+
+// A round trip through SQLite returns the same document the JSON backend
+// would write.
+store.save(book, dbPath);
+assertEq(store.exists(dbPath), true);
+let reloaded = store.load(dbPath);
+assertEq(json.stringify(persistence.toJson(reloaded), 0),
+json.stringify(expected, 0));
+
+// The book is a real ledger: balances, periods, closings, invoices and assets
+// all survive the trip.
+assertEq(len(reloaded.accounts), len(book.accounts));
+assertEq(len(reloaded.entries), len(book.entries));
+assertEq(len(reloaded.invoices), len(book.invoices));
+assertEq(len(reloaded.assets), len(book.assets));
+assertEq(len(reloaded.closings), len(book.closings));
+assertEq(money.formatPlain(ledger.accountBalance(reloaded, "1100", "2026-12-31")),
+money.formatPlain(ledger.accountBalance(book, "1100", "2026-12-31")));
+assertEq(reloaded.company.name, book.company.name);
+assertEq(reloaded.company.currency, book.company.currency);
+assertEq(reloaded.openingEntry, book.openingEntry);
+
+var periods = 0;
+for key in book.periods {
+  periods = periods + 1;
+  assertEq(reloaded.periods[key], book.periods[key]);
+}
+assertEq(periods, len(book.periods));
+
+// Closed periods and year closings live in their own tables.
+let closedBook = demo.book();
+ledger.closeMonth(closedBook, 2026, 1);
+store.save(closedBook, "/tmp/econova-store/closed.db");
+let reopened = store.load("/tmp/econova-store/closed.db");
+var closedMonths = 0;
+for key in reopened.periods {
+  closedMonths = closedMonths + 1;
+  assertEq(reopened.periods[key], "closed");
+}
+assert(closedMonths > 0);
+assertEq(ledger.isPeriodOpen(reopened, 2026), ledger.isPeriodOpen(closedBook, 2026));
+
+// Line detail, payments and depreciation schedules are preserved in order.
+let firstEntry = book.entries[0];
+let sameEntry = reloaded.entries[0];
+assertEq(len(sameEntry.lines), len(firstEntry.lines));
+assertEq(sameEntry.lines[0].account, firstEntry.lines[0].account);
+assertEq(money.formatPlain(sameEntry.lines[0].debit),
+money.formatPlain(firstEntry.lines[0].debit));
+
+var paidInvoice = nil;
+for invoice in reloaded.invoices {
+  if (len(invoice.payments) > 0) {
+    paidInvoice = invoice;
+  }
+}
+assert(paidInvoice != nil);
+assert(len(paidInvoice.payments) > 0);
+
+// A depreciation schedule written through the store keeps every row.
+let assetBook = demo.book();
+let equipment = assets.create("AF-001", "Equipo de cómputo", "2026-01-15",
+"1200.00", "0.00", 12, "1510", "1590", "5500");
+assets.add(assetBook, equipment);
+_ = assets.depreciate(assetBook, "AF-001", 2026, 1);
+_ = assets.depreciate(assetBook, "AF-001", 2026, 2);
+store.save(assetBook, "/tmp/econova-store/assets.db");
+let withAsset = store.load("/tmp/econova-store/assets.db");
+assertEq(len(withAsset.assets), 1);
+assertEq(withAsset.assets[0].code, "AF-001");
+assertEq(len(withAsset.assets[0].depreciations), 2);
+assertEq(withAsset.assets[0].depreciations[1].period, "2026-02");
+assertEq(money.formatPlain(assets.accumulated(withAsset.assets[0])), "200.00");
+assertEq(money.formatPlain(assets.bookValue(withAsset.assets[0])), "1000.00");
+
+// Saving again replaces the contents instead of appending a second copy.
+store.save(reloaded, dbPath);
+let again = store.load(dbPath);
+assertEq(len(again.entries), len(book.entries));
+assertEq(len(again.accounts), len(book.accounts));
+assertEq(json.stringify(persistence.toJson(again), 0),
+json.stringify(expected, 0));
+
+// A mutation persisted through the store is visible on the next load.
+let draft = ledger.saveDraft(again, {
+  id: "test-draft",
+  date: "2026-02-01",
+  description: "Asiento de prueba",
+  reference: "",
+  type: "manual",
+  lines: [
+  {account: "1000", debit: money.parse("100.00"), credit: money.zero(), party: "", document: ""},
+  {account: "3000", debit: money.zero(), credit: money.parse("100.00"), party: "", document: ""},
+  ],
+  voided: false,
+  posted: false,
+  number: 0,
+});
+store.save(again, dbPath);
+let withDraft = store.load(dbPath);
+assertEq(len(withDraft.entries), len(book.entries) + 1);
+var found = false;
+for entry in withDraft.entries {
+  if (entry.description == "Asiento de prueba") {
+    found = true;
+    assertEq(entry.posted, false);
+    assertEq(len(entry.lines), 2);
+  }
+}
+assertEq(found, true);
+assert(draft != nil);
+
+// JSON stays the interchange format: export the database, import it back.
+assertEq(store.exportJson(dbPath, jsonPath), len(book.entries) + 1);
+let exported = persistence.load(jsonPath);
+assertEq(len(exported.entries), len(book.entries) + 1);
+let importedPath = "/tmp/econova-store/imported.db";
+assertEq(store.importJson(jsonPath, importedPath), len(book.entries) + 1);
+assertEq(json.stringify(persistence.toJson(store.load(importedPath)), 0),
+json.stringify(persistence.toJson(exported), 0));
+
+// An empty path is not a database yet.
+assertEq(store.exists("/tmp/econova-store/missing.db"), false);
+
+print("store_test: ok");
